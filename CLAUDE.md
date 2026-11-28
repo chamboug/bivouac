@@ -148,9 +148,9 @@ Every condition is met or accepted by the owner (D95), except one: choose a send
 
 ## Rejected components and options
 
-Each has its entry in the log.
+Those with a decision number have their entry in the log; for the others, the reason given here is the whole record.
 
-- **Supabase** (one heavy instance per project); **Coolify / Dokploy** (UI-centered, exposed admin panel); **CapRover** (not as code, no backups); **Kamal** (no shared database or OIDC); **Komodo / doco-cd** (D28).
+- **Supabase** (one heavy instance per project); **Coolify / Dokploy** (configured through their UI, not as code, so the server cannot be rebuilt from Git; heavier at rest; an exposed admin panel); **CapRover** (not as code, no backups); **Kamal** (no shared database or OIDC); **Komodo / doco-cd** (D28).
 - **Ansible** (pointless with Ignition); **a custom Flatcar image** (breaks official updates); **Proxmox** (single-purpose host).
 - **Traefik / caddy-docker-proxy** (label discovery not needed, and they need the Docker socket).
 - **WAL archiving** (one backup a night is enough); **paid S3** and **an S3 server** (D72); **a local mail server** (ports blocked, poor deliverability).
