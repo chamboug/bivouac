@@ -198,7 +198,7 @@ function setup(script: Script, overrides: Partial<InitDependencies> = {}) {
   };
   const setupOpen = () => existsSync(join(dir, "platform.yml")) && readFileSync(join(dir, "platform.yml"), "utf8").includes("setupFrom");
   const deps: InitDependencies = {
-    asker: scriptedAsker({ ...script, answers: { dir, zone: "example.org", location: "fsn1", "server-type": "cx23", dns: "manual", "ssh-key": join(home, "id_ed25519"), repository: REPOSITORY, backups: "later", alerts: "later", mail: "later", ...script.answers } }, (message) => logs.push(message), asked),
+    asker: scriptedAsker({ ...script, answers: { dir, zone: "example.org", location: "fsn1", "server-type": "cx23", dns: "manual", "ssh-key": join(home, "id_ed25519"), repository: REPOSITORY, backups: "later", alerts: "later", mail: "later", images: "later", ...script.answers } }, (message) => logs.push(message), asked),
     provider: async () => provider,
     dnsProvider: async () => dnsProvider,
     dnsProviders: [{ id: "manual", label: "manual" }],
@@ -285,7 +285,7 @@ describeWithDocker("bivy init", () => {
     const stateText = readFileSync(join(run.config, kept), "utf8");
     for (const value of [secret, String(plain.master_secret)]) expect(stateText).not.toContain(value);
     expect(existsSync(run.deps.stateFile)).toBe(false);
-    expect(summary(state)).toContain("bivy configure backups, bivy configure alerts, bivy configure mail. Without backups, keep no real data on it");
+    expect(summary(state)).toContain("bivy configure backups, bivy configure alerts, bivy configure mail, bivy configure images. Without backups, keep no real data on it");
   }, 120_000);
 
   it("creates nothing without the typed confirmation: a typo asks again, Ctrl-C stops", async () => {

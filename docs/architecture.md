@@ -130,7 +130,7 @@ Properties: **idempotent** (the same code installs, updates and rebuilds); **nev
 
 Verified: GHCR accepts only classic PATs; on GitHub Free organization secrets do not reach private repos.
 
-- **Classic `read:packages` PAT**, no expiry, in SOPS: the server pulls private images (D17).
+- **Classic `read:packages` PAT**, no expiry, in SOPS: the server pulls private images (D17); set by `bivy init` or `bivy configure images`, checked with GitHub (D113).
 - **Fine-grained `bivouac-deploy` PAT**, no expiry, instance repo only: in the owner's password manager, set by hand only on repos meeting D92 (D36).
 - **Read-only deploy key**: generated on the server, added by the owner (D30, D66).
 - **One-day fine-grained PAT** for `bivy rebuild --test` only (D91). `bivy init` needs none (D99).
@@ -153,7 +153,7 @@ The commands that reach the server log in with `--ssh-key`, else the key remembe
 | `bivy pin reconciler\|status <commit>` | Moves a platform image to a commit's version, pinned by its GHCR digest, written with its `v1.0.<n>` tag for Renovate; edits one line of `platform.yml`, commits nothing (D106, D109) | built |
 | `bivy login-link <user>` | A one-time sign-in link for an admin who lost every passkey, shown only at a terminal (D107) | built, tried on the miniature platform |
 | `bivy init` | Empty Hetzner project + domain → running platform (D99) | proven 22 Nov. 2026 |
-| `bivy configure backups\|alerts\|mail` | Adds a missing part (D99) | built |
+| `bivy configure backups\|alerts\|mail\|images` | Adds a missing part (D99, D113) | built |
 | `bivy secret set <path>` | Changes one value of the platform secrets, typed hidden, every other value checked by hash; commits nothing (D108) | built |
 | `bivy rebuild --test` | Temporary server restored from backups, checked, destroyed (D91) | proven |
 | `bivy rebuild` | Same server or IPs, restored from backups (D91) | `--plan` only so far |

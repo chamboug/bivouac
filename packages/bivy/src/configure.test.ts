@@ -91,6 +91,26 @@ describeWithDocker("bivy configure", () => {
     await expect(configurePart(deps, repo.root, "mail")).rejects.toThrow(/already set up/);
   }, 120_000);
 
+  it("adds the token that pulls private app images, checked with GitHub, under its owner's login", async () => {
+    const repo = instance();
+    const github = (async () => new Response(JSON.stringify({ login: "octo" }), { headers: { "X-OAuth-Scopes": "read:packages" } })) as unknown as typeof fetch;
+    const deps: ConfigureDependencies = {
+      ask: asker({}, { "ghcr-token": "ghp_pull" }), config: (name) => join(repo.config, name), fetch: github, checkSmtp: async () => {}, now: Date.now,
+      sops: dockerSops, identity: () => repo.key, checkout: () => [], git: repo.git,
+      showOnce: async () => {
+        throw new Error("nothing to show for the images");
+      },
+    };
+    expect(configured(repo.root, "images")).toBe(false);
+    expect(await configurePart(deps, repo.root, "images")).toBe("private app images pulled as octo");
+    const secrets = parse(dockerSops.decrypt(readFileSync(join(repo.root, "secrets", "platform.sops.yaml"), "utf8"), repo.key)) as Record<string, unknown>;
+    expect(secrets.ghcr).toEqual({ username: "octo", token: "ghp_pull" });
+    expect(configured(repo.root, "images")).toBe(true);
+    expect(loadInstance(repo.root).errors).toEqual([]);
+    expect(existsSync(join(repo.config, "ghcr-token"))).toBe(false);
+    await expect(configurePart(deps, repo.root, "images")).rejects.toThrow(/already set up.*bivy secret set ghcr.token/);
+  }, 120_000);
+
   it("pushes nothing from a checkout that is not exactly origin/main", async () => {
     const repo = instance();
     const deps = {

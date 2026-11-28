@@ -190,7 +190,7 @@ async function questions(deps: InitDependencies, state: InitState, ask: Asker): 
   const parts: Partial<Record<PartName, PartResult>> = {};
   const chosenParts = {} as Record<PartName, boolean>;
   for (const part of PARTS) {
-    const what = { backups: "Nightly backups (strongly advised before any real data)", alerts: "Alerts on your phone (Pushover and healthchecks.io)", mail: "Mail from the sign-in service (invitations)" }[part];
+    const what = { backups: "Nightly backups (strongly advised before any real data)", alerts: "Alerts on your phone (Pushover and healthchecks.io)", mail: "Mail from the sign-in service (invitations)", images: "Private app images (a GitHub token that pulls them)" }[part];
     const now = await ask.select(part, `${what}: set them up now?`, [{ value: "now", label: "Now" }, { value: "later", label: `Later, with 'bivy configure ${part}'` }]);
     chosenParts[part] = now === "now";
     if (chosenParts[part] && !state.done.includes("instance repo written")) parts[part] = await askPart(deps.part(ask), part, domain);

@@ -4,22 +4,23 @@ import { join } from "node:path";
 import { encryptedEntries, loadInstance, readSopsConfigRecipients } from "@bivouac/manifest";
 import { parse, parseDocument, stringify } from "yaml";
 import { AskError, type Asker } from "./ask.js";
+import { GhcrError, checkPullToken } from "./ghcr.js";
 import { HealthchecksError, channels, createChecks } from "./healthchecks.js";
 import { PushoverError, sendTest, validateUser } from "./pushover.js";
 import { PRESETS, S3Error, checkBucket, checkDestination, checkEndpoint, regionOf, resticRepository } from "./s3.js";
 import { type Sops, SopsError } from "./sops.js";
 
 /**
- * The parts of the platform that can wait (D93): backups, alerts and
- * Pocket ID's mail. `bivy init` asks for them with the same code as
+ * The parts of the platform that can wait (D93): backups, alerts,
+ * Pocket ID's mail, and the token that pulls private app images. `bivy init` asks for them with the same code as
  * `bivy configure <part>`, which adds a part later. A part already set up
  * is never changed by bivy: that is a decision of its own, by hand
  * (runbook section 12 for the backups), so bivy cannot lose a backup
  * repository or silence alerts by mistake.
  */
 
-export type PartName = "backups" | "alerts" | "mail";
-export const PARTS: PartName[] = ["backups", "alerts", "mail"];
+export type PartName = "backups" | "alerts" | "mail" | "images";
+export const PARTS: PartName[] = ["backups", "alerts", "mail", "images"];
 
 export class ConfigureError extends Error {}
 
@@ -55,6 +56,7 @@ const HOST = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/
 export async function askPart(deps: PartDependencies, part: PartName, domain: string, options: { testAlert?: boolean } = {}): Promise<PartResult> {
   if (part === "backups") return askBackups(deps);
   if (part === "alerts") return askAlerts(deps, domain, options.testAlert ?? false);
+  if (part === "images") return askImages(deps);
   return askMail(deps);
 }
 
@@ -178,12 +180,39 @@ async function askMail(deps: PartDependencies): Promise<PartResult> {
   };
 }
 
+async function askImages(deps: PartDependencies): Promise<PartResult> {
+  const { ask } = deps;
+  ask.log([
+    "Your apps' images are private on GitHub: the server pulls them with a token of the GitHub account that holds them (D17).",
+    "  GitHub → Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token (classic):",
+    "  the read:packages scope only, and No expiration: an expired token stops new app versions from starting.",
+  ].join("\n"));
+  const tokenFile = deps.config("ghcr-token");
+  const token = await ask.secret({ path: tokenFile, what: "the GitHub token (classic, read:packages)" });
+  let login: string;
+  try {
+    login = await checkPullToken(deps.fetch, token);
+  } catch (error) {
+    if (error instanceof GhcrError) throw new ConfigureError(`${error.message}. Fix it, or delete ${tokenFile} to type it again.`);
+    throw new ConfigureError(`could not reach GitHub: ${(error as Error).message}`);
+  }
+  ask.log(`  ✓ GitHub: a classic token of ${login}, with read:packages only`);
+  return {
+    platform: {},
+    secrets: { ghcr: { username: login, token } },
+    keep: [],
+    spent: [tokenFile],
+    summary: `private app images pulled as ${login}`,
+  };
+}
+
 /** Whether a part is already set up in an instance repo. Reads names only, never decrypts. */
 export function configured(root: string, part: PartName): boolean {
   const platform = parse(readFileSync(join(root, "platform.yml"), "utf8")) as Record<string, unknown> | null;
   const secrets = encryptedEntries(readFileSync(join(root, "secrets", "platform.sops.yaml"), "utf8")).map((entry) => entry.name);
   if (part === "backups") return platform?.backup !== undefined || secrets.includes("backup");
   if (part === "mail") return platform?.mail !== undefined || secrets.includes("mail");
+  if (part === "images") return secrets.includes("ghcr");
   return secrets.includes("alerts");
 }
 
@@ -253,6 +282,7 @@ export async function configurePart(deps: ConfigureDependencies, root: string, p
   const instance = loadInstance(root);
   if (instance.errors.length > 0 || !instance.platform) throw new ConfigureError(`the instance repo is invalid: run 'bivy validate ${root}' first`);
   if (configured(root, part)) {
+    if (part === "images") throw new ConfigureError("images is already set up. bivy only adds a part; to change the token, use 'bivy secret set ghcr.token' (and ghcr.username for another account).");
     throw new ConfigureError(`${part} is already set up. bivy only adds a part; changing one is done by hand (runbook section ${part === "backups" ? "12, \"Moving the backups\"" : part === "alerts" ? "12" : "10"}).`);
   }
   const problems = deps.checkout();

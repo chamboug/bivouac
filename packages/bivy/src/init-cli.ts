@@ -35,15 +35,16 @@ export const INIT_USAGE = `
       --dir <folder>  --zone <example.org>  --domain <apps.example.org>
       --location <fsn1>  --server-type <cx23>  --dns <ovh|manual>
       --ssh-key <file>  --repository <git@github.com:you/repo.git>
-      --backups <now|later>  --alerts <now|later>  --mail <now|later>
+      --backups <now|later>  --alerts <now|later>  --mail <now|later>  --images <now|later>
       --backup-provider <b2|s3>  --backup-region  --backup-endpoint  --backup-bucket
       --smtp-host  --smtp-user  --smtp-from
                               Credentials are typed (hidden) or read from ~/.config/bivouac/.
                               Three moments need a terminal: the cost confirmation, the
                               keys shown once, and the consent before the DNS is written.
-  configure <part> [dir]      add backups, alerts or mail to a platform that has none yet`;
+  configure <part> [dir]      add backups, alerts, mail or the token that pulls
+                              private app images (images) to a platform that has none yet`;
 
-const STRING_FLAGS = ["dir", "zone", "domain", "location", "server-type", "dns", "ssh-key", "repository", "backups", "alerts", "mail", "backup-provider", "backup-region", "backup-endpoint", "backup-bucket", "smtp-host", "smtp-user", "smtp-from"] as const;
+const STRING_FLAGS = ["dir", "zone", "domain", "location", "server-type", "dns", "ssh-key", "repository", "backups", "alerts", "mail", "images", "backup-provider", "backup-region", "backup-endpoint", "backup-bucket", "smtp-host", "smtp-user", "smtp-from"] as const;
 
 const config = (file: string) => join(homedir(), ".config", "bivouac", file);
 const AGE_KEY_FILE = join(homedir(), ".config", "sops", "age", "keys.txt");
