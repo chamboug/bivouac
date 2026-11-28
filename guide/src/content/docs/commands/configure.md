@@ -34,7 +34,7 @@ When you answered `later` to one of these parts during `bivy init`, and want it 
 - **Backups**: set them up before you keep any data you care about on the platform.
 - **Alerts**: without them, nobody is told when a backup fails or the server goes silent.
 - **Mail**: Pocket ID, the sign-in service, needs it to send invitations and notices.
-- **Images**: the server needs it to download your apps, whose images are private on GitHub. Set it up before your first app.
+- **Images**: the server needs it to download private app images from GitHub. Set it up before your first private app; public images need no token.
 
 `bivy configure` only adds a part. A part already set up is never changed by it: moving the backups or changing the mail server is done by hand. To change only a password or key a part uses, use [`bivy secret set`](../secret-set/).
 
@@ -80,7 +80,7 @@ Pocket ID sends mail through an SMTP account of yours, on port 587 with STARTTLS
 
 ### Images
 
-Your apps' images are kept private on GitHub. The server downloads them with a token of the GitHub account that holds them. Before you start, make it on GitHub: Settings → Developer settings → Personal access tokens → **Tokens (classic)** → Generate new token (classic), with the `read:packages` scope only, and No expiration: an expired token stops new app versions from starting.
+When your apps' images are private on GitHub, the server downloads them with a token of the GitHub account that holds them. Before you start, make it on GitHub: Settings → Developer settings → Personal access tokens → **Tokens (classic)** → Generate new token (classic), with the `read:packages` scope only, and No expiration: an expired token stops new app versions from starting.
 
 GitHub's container registry accepts classic tokens only. `bivy` asks GitHub whose token it is and what it may do, and refuses a fine-grained token, or one that can do more than read packages: it stays on the server. The account it belongs to is saved with it.
 

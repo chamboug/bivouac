@@ -5,11 +5,11 @@ sidebar:
   order: 3
 ---
 
-An app on Bivouac has its own private GitHub repository. GitHub builds it into an image, and a short file in your instance repository, its *manifest*, tells the server to run it at `https://<app>.apps.example.org`, with its own database and sign-in.
+An app on Bivouac has its own GitHub repository, private unless you choose otherwise. GitHub builds it into an image, and a short file in your instance repository, its *manifest*, tells the server to run it at `https://<app>.apps.example.org`, with its own database and sign-in.
 
 ## Before you start
 
-- The platform downloads your apps from GitHub with a token: set it up with [`bivy configure images`](../../commands/configure/), unless you did during `bivy init`.
+- The platform downloads private app images from GitHub with a token: set it up with [`bivy configure images`](../../commands/configure/), unless you did during `bivy init`. A public image needs no token.
 - On your computer: Claude Code, git with a way to push to GitHub, Node.js 26 or later, and Docker running, to try the app before it goes online.
 
 ## 1. Make the app
