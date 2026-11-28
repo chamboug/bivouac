@@ -14,7 +14,7 @@ bivy rebuild [dir] [--plan] [options]
 
 Run it on your computer, in a terminal, from the folder of your instance repository, or pass that folder as `dir`. In a terminal, it asks for each choice the options below make.
 
-It needs a Hetzner API token of your platform's project, with Read & Write access. It reads it from `~/.config/bivouac/hetzner-token`; if the file is missing, it asks for the token, hidden as you type, and keeps it there, readable by you only.
+It needs a Hetzner API token of your platform's project, with Read & Write access. It reads it from `~/.config/bivouac/hetzner-token`; if the file is missing, it asks for the token, hidden as you type, and keeps it there, readable by you only. On the computer where you ran `bivy init`, it is already there: `bivy init` put it there.
 
 **With `--test`:**
 
