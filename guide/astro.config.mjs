@@ -51,6 +51,7 @@ export default defineConfig({
       // Sections only: the error messages (###) stay linkable but out of "On this page".
       tableOfContents: { minHeadingLevel: 2, maxHeadingLevel: 2 },
       sidebar: [
+        { label: "Start here", items: [{ autogenerate: { directory: "start" } }] },
         { label: "Commands", items: [{ autogenerate: { directory: "commands" } }] },
         { label: "Reference", items: [{ autogenerate: { directory: "reference" } }] },
       ],
