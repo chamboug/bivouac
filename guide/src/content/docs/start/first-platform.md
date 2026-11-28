@@ -18,8 +18,9 @@ Have these ready:
 - For **backups**: an empty, private bucket on S3-compatible storage, such as Backblaze B2, and its key.
 - For **alerts** on your phone: a Pushover account and a healthchecks.io account.
 - For **mail** from the sign-in service: a mailbox that sends over SMTP.
+- For your **apps**: a classic GitHub token with the `read:packages` scope only, so the server can download them.
 
-The last three can wait: `bivy init` lets you set each one up later.
+The last four can wait: `bivy init` lets you set each one up later, with [`bivy configure`](../../commands/configure/).
 
 ## 1. Install bivy
 
@@ -43,14 +44,7 @@ Then make a first backup with [`bivy backup`](../../commands/backup/), rather th
 
 ## 4. Your first app
 
-Apps are made with Claude Code and Bivouac's plugin, on your computer. Install the plugin once, in a Claude Code session:
-
-```text
-/plugin marketplace add chamboug/bivouac
-/plugin install bivouac@bivouac
-```
-
-Then say "new app", or run `/bivouac:new-app`. It takes you from the idea to the app's first sign-in, at `https://<app>.apps.example.org`.
+Follow [Put an app online](../first-app/): from the idea to its first sign-in, then its new versions.
 
 ## Then
 

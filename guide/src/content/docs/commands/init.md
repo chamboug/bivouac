@@ -26,6 +26,7 @@ Run it on your computer, in a terminal, from any folder. It asks a question for 
 | `--backups now\|later` | Set up nightly backups now, or later with `bivy configure backups`. |
 | `--alerts now\|later` | The same, for alerts on your phone. |
 | `--mail now\|later` | The same, for the mail the sign-in service sends. |
+| `--images now\|later` | The same, for the token that pulls your private app images. |
 
 The questions of backups and mail have flags too (`--backup-provider b2|s3`, `--backup-region`, `--backup-endpoint`, `--backup-bucket`, `--smtp-host`, `--smtp-user`, `--smtp-from`): they are the questions of `bivy configure`.
 
@@ -47,13 +48,13 @@ You need:
 
 The server is billed by Hetzner by the hour from the moment it exists. `bivy` shows the price before creating anything.
 
-Backups, alerts and mail can each be set up now or later. To set them up now, have their accounts ready: an empty, private bucket on S3-compatible storage with its key (Backblaze B2 or another), Pushover and healthchecks.io, a mailbox that sends mail over SMTP. Without backups, keep no real data on the platform.
+Backups, alerts, mail and the images token can each be set up now or later. To set them up now, have them ready: an empty, private bucket on S3-compatible storage with its key (Backblaze B2 or another), Pushover and healthchecks.io, a mailbox that sends mail over SMTP, a classic GitHub token with `read:packages` only (see [`bivy configure`](../configure/)). Without backups, keep no real data on the platform.
 
 A computer holds one platform per user: `bivy init` refuses on a computer that already reaches one.
 
 ## What it does
 
-**First the questions, which change nothing.** In order: the folder, the domain, the platform's domain, the Hetzner token, where the server goes and which one (cheapest first, with the price per hour), who serves the DNS, the SSH key, the GitHub repository, then backups, alerts and mail.
+**First the questions, which change nothing.** In order: the folder, the domain, the platform's domain, the Hetzner token, where the server goes and which one (cheapest first, with the price per hour), who serves the DNS, the SSH key, the GitHub repository, then backups, alerts, mail and the images token.
 
 - The sign-in page lives at `auth.<platform domain>` for good: passkeys are bound to that name.
 - For the SSH key, `bivy` offers a new key for this computer, `~/.ssh/bivouac` (it asks you for its passphrase), or the keys already in `~/.ssh`.
@@ -78,7 +79,7 @@ Before writing the DNS, `bivy` stops if the platform's names already point elsew
 
 **If it stops**, for an error, Ctrl-C or a closed terminal, run `bivy init` again: it carries on where it stopped, with the answers already given, and asks nothing twice. The answers and the steps done are kept in `~/.config/bivouac/init.json`, which holds no secret. An answer already given wins over a flag: a flag that differs is ignored, with a line saying so. To start over from the questions, delete that file.
 
-**What stays on your computer:** the instance repository in its folder, the age key, the SSH key, and `~/.config/bivouac/`: the Hetzner token and DNS keys, the server's host key, and the SSH key to use, so the next commands need no `--ssh-key`. The passwords and keys of backups, alerts and mail leave it once pushed: they are then only in the encrypted file.
+**What stays on your computer:** the instance repository in its folder, the age key, the SSH key, and `~/.config/bivouac/`: the Hetzner token and DNS keys, the server's host key, and the SSH key to use, so the next commands need no `--ssh-key`. The passwords, keys and tokens of these parts leave it once pushed: they are then only in the encrypted file.
 
 ## Example
 
@@ -90,7 +91,7 @@ bivy is about to create, in your Hetzner project:
   - a fixed IPv4 and IPv6 (the IPv4 about €0.50/month excl. VAT, the IPv6 free), kept even if the server goes;
   - a firewall letting in SSH and the web only, and the Flatcar image if missing (a few cents).
 Then it pushes the configuration to git@github.com:you/bivouac-platform.git, and asks again before touching the DNS of example.org.
-Parts left for later: backups, alerts, mail.
+Parts left for later: backups, alerts, mail, images.
 │
 ◇  Type the platform domain (apps.example.org) to go ahead:
 │  apps.example.org
@@ -125,7 +126,7 @@ Nothing else is changed or removed. From then on, the sign-in page is public: it
   one admin account, and the first-admin page is closed again
 
 ✓ The platform runs on 203.0.113.10: https://auth.apps.example.org, configuration in /Users/you/bivouac-platform (you/bivouac-platform).
-  Left for later: bivy configure backups, bivy configure alerts, bivy configure mail. Without backups, keep no real data on it.
+  Left for later: bivy configure backups, bivy configure alerts, bivy configure mail, bivy configure images. Without backups, keep no real data on it.
   Reach the server with: bivy ssh /Users/you/bivouac-platform (with /Users/you/.ssh/bivouac, remembered for the next commands).
 ```
 
