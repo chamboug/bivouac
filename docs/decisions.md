@@ -120,7 +120,7 @@ Status: **current** unless marked. *Deferred*: recorded, not built. *Not built*:
 | D108 | `bivy secret set`: one platform secret changed | |
 | D109 | Base images updated once a month by Renovate; rollback on a broken Caddy or Postgres | |
 | D110 | `bivy restore pocket-id`: Pocket ID's database back to a nightly copy | |
-| D111 | The `bivy` user guide: Starlight on GitHub Pages | started: site set up, first page |
+| D111 | The `bivy` user guide: Starlight on GitHub Pages | started: site set up, every command page |
 | D112 | `bivy` picks the SSH key from `~/.ssh` and remembers it | |
 
 ---
@@ -693,6 +693,7 @@ Status: **current** unless marked. *Deferred*: recorded, not built. *Not built*:
   - a word shown on screen that a newcomer cannot know (`reconciler`, `pass`) gets one line in `reference/glossary.md`;
   - what the reader types (a command, an option, a file, a value) is in `code`, in brick; what the screen shows, in a table or a sentence, is in `<samp>`, monospace in the text's own colour on a neutral grey tint with a hairline border (the owner's choice, 25 Nov. 2026, on `bivy status`'s tables; rejected: no tint, not marked enough, and the `night` background of code blocks, too heavy in a long table). In a table, an option in the first column stays on one line up to 14rem.
 - **Messages kept in step** (the owner's choice, 25 Nov. 2026): `packages/bivy/src/guide-messages.test.ts`, run by CI, checks that every piece of a `<samp>` quote in the guide is still in the code of `bivy`, the reconciler or the manifest package, allowing for the values the code fills in, so a reworded message fails CI until its page follows. Defects found while writing the pages and fixed the same day: `bivy validate` no longer fails with a stack trace on a missing `butane/server.bu` or folder, and stops at once without `platform.yml` (it used to read every file below it); `bivy ssh -- <command>` runs the command on the server (it was silently ignored); `bivy restore --list` lists every copy with its ID (older copies could only be named by an ID never shown), and `--yes` is refused rather than ignored; every error after `✗` starts with a capital letter (`say.ts`). The references to the runbook and to decision numbers in `bivy`'s messages stay for now: the runbook is to move into the guide, as the single source of truth, and the messages will point there.
+- **The command pages** (one per command of `bivy --help`, thirteen in `guide/src/content/docs/commands/`): approved by the owner on 28 Nov. 2026. Still to write for a first version: the install page and the path of a newcomer from scratch; then the GitHub Pages workflow.
 - **Rejected**: VitePress (stable line idle for 15 months, a 2.0 migration ahead); MkDocs Material (Python beside an all-Node repo, rule 9, and its authors moving to Zensical, whose plugins do not run MkDocs ones yet); a single Markdown page on GitHub (Claude's first proposal; the owner wants a real site); an MCP server for the guide (above).
 
 ### D112 — `bivy` picks the SSH key from `~/.ssh` and remembers it
