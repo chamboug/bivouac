@@ -31,19 +31,7 @@ Run [`bivy init`](../../commands/init/) in a terminal and answer its questions. 
 
 When it shows the age master key, and the restic password if you set up backups, put them in your password manager before you type `stored`. Keep your GitHub account's recovery codes there too. With these three, the platform can be brought back even if your computer is lost.
 
-## 3. Add what you left for later
-
-For each part you answered `later` to, run [`bivy configure`](../../commands/configure/) from your instance repository's folder:
-
-```sh
-bivy configure backups
-bivy configure alerts
-bivy configure mail
-```
-
-Set up backups before you keep any data you care about on the platform. Without alerts, nobody is told when a backup fails or the server goes silent.
-
-## 4. Check the platform
+## 3. Check the platform
 
 ```sh
 bivy status
@@ -53,7 +41,7 @@ bivy status
 
 Then make a first backup with [`bivy backup`](../../commands/backup/), rather than waiting for the night, and watch it to its end.
 
-## 5. Your first app
+## 4. Your first app
 
 Apps are made with Claude Code and Bivouac's plugin, on your computer. Install the plugin once, in a Claude Code session:
 
