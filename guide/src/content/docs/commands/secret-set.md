@@ -39,8 +39,8 @@ When a password, key or token the platform uses has changed at its provider, or 
 | `alerts.healthchecks.heartbeat` | The ping address of a healthchecks.io check. Starts with `https://`. | Nothing restarts: the next ping goes there. |
 | `alerts.healthchecks.backup` | The same, for the backup check. | Nothing restarts: the next ping goes there. |
 | `alerts.healthchecks.restore` | The same, for the restore test check. | Nothing restarts: the next ping goes there. |
-| `ghcr.username` | The GitHub account the server uses to pull images from GitHub's container registry. | Nothing restarts: the next pull of a private image uses it. |
-| `ghcr.token` | That account's token. | Nothing restarts: the next pull of a private image uses it. |
+| `ghcr.username` | The GitHub account the server uses to pull images from GitHub's container registry: its login, letters, digits and dashes. | Nothing restarts: the next pull of a private image uses it. |
+| `ghcr.token` | That account's token: a classic GitHub token with `read:packages` only. `bivy` checks it with GitHub, as [`bivy configure images`](../configure/) does, and that it belongs to `ghcr.username`. | Nothing restarts: the next pull of a private image uses it. |
 
 If the key to your backup storage changed, change `backup.b2_key_id` and `backup.b2_application_key` one after the other, push once, then run `bivy backup` to prove the new key works.
 
@@ -116,7 +116,9 @@ Every error below leaves the secrets file as it was.
 | <samp>The new value is typed by a person at a terminal …</samp> | `bivy` was not started from a terminal, so it cannot ask you. Run it in a terminal, or use `--from-file`. |
 | <samp>The instance checkout should not be changed now: …</samp> | Your instance repository has other uncommitted changes, or is not exactly what is on GitHub. Commit or undo those changes, or pull, then run it again. The encrypted file cannot be merged, so changing an old copy would undo someone else's change once pushed. |
 | <samp>The two values differ: nothing was changed</samp> | The two values you typed are not the same. Run it again. |
-| <samp>The new value of … cannot be used: …</samp> | The value is empty, holds a line break, starts or ends with a space, is longer than 4 KiB, or does not match what the table says (`https://`, at least 16 characters). The message says which. |
+| <samp>The new value of … cannot be used: …</samp> | The value is empty, holds a line break, starts or ends with a space, is longer than 4 KiB, or does not match what the table says (`https://`, at least 16 characters, a GitHub login, a classic token with `read:packages` only). The message says which. |
+| <samp>The token belongs to …, but ghcr.username is …</samp> | The token is of another GitHub account. If the account changed, set `ghcr.username` first, then the token, and push both together. |
+| <samp>Could not reach GitHub to check the token</samp> | Your computer is offline, or GitHub is down. Run it again later. |
 | <samp>No age key at …</samp> | Your age key is not at the default place. Pass it with `--age-key <file>`. |
 | <samp>The age key file holds no key for the recipients of .sops.yaml …</samp> | The key file does not hold the key this instance repository is encrypted for. Pass the right one with `--age-key <file>`. |
 | <samp>Could not run Docker (is it installed and started?): …</samp> | Start Docker, then run it again. |

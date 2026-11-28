@@ -4,6 +4,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { checkEncryptedFile } from "@bivouac/manifest";
 import { parse } from "yaml";
 import { recipientOf } from "./configure.js";
+import { GhcrError } from "./ghcr.js";
 import type { AskSecret } from "./credentials.js";
 import { type Sops, SopsError } from "./sops.js";
 
@@ -34,6 +35,9 @@ const HTTPS_URL = (value: string) => {
   }
   return "must be an https:// address";
 };
+/** A GitHub login: letters, digits and dashes, at most 39 characters. Never a token pasted by mistake. */
+const LOGIN = /^[A-Za-z0-9-]{1,39}$/;
+const GITHUB_LOGIN = (value: string) => (LOGIN.test(value) ? undefined : "is not a GitHub login (letters, digits and dashes)");
 const AT_LEAST = (length: number) => (value: string) => (value.length >= length ? undefined : `must be at least ${length} characters`);
 
 const POCKET_ID_RESTARTS = "Pocket ID restarts with it: signing in pauses for up to about a minute (D68).";
@@ -53,7 +57,7 @@ export const SETTABLE: Readonly<Record<string, { effect: string; check?: (value:
   "alerts.healthchecks.heartbeat": { effect: NEXT_PING, check: HTTPS_URL },
   "alerts.healthchecks.backup": { effect: NEXT_PING, check: HTTPS_URL },
   "alerts.healthchecks.restore": { effect: NEXT_PING, check: HTTPS_URL },
-  "ghcr.username": { effect: NEXT_PULL },
+  "ghcr.username": { effect: NEXT_PULL, check: GITHUB_LOGIN },
   "ghcr.token": { effect: NEXT_PULL },
 };
 
@@ -75,6 +79,8 @@ export interface SecretDependencies {
   /** Why the instance checkout should not be changed now (behind origin/main, other uncommitted changes). */
   checkout: () => string[];
   log: (message: string) => void;
+  /** GitHub's check of a new ghcr.token (D113): its owner's login, or a GhcrError. */
+  pullToken?: (token: string) => Promise<string>;
 }
 
 /** Own keys only: `__proto__` or `toString` are never a path. */
@@ -248,6 +254,20 @@ export async function setSecret(deps: SecretDependencies, root: string, path: st
   const value = valueFile === undefined ? await typedValue(deps.ask as AskSecret, path) : readValueFile(valueFile, root);
   const problem = valueProblem(path, value);
   if (problem) throw new SecretError(`the new value of ${path} cannot be used: ${problem}. Nothing was changed`);
+  // The same check as bivy configure images (D113): a classic token, read:packages only, of the account named beside it.
+  if (path === "ghcr.token") {
+    if (!deps.pullToken) throw new SecretError("ghcr.token cannot be checked with GitHub here: nothing was changed");
+    let login: string;
+    try {
+      login = await deps.pullToken(value);
+    } catch (error) {
+      throw new SecretError(error instanceof GhcrError ? `${error.message}. Nothing was changed` : `could not reach GitHub to check the token (${error instanceof Error ? error.name : "error"}): nothing was changed`);
+    }
+    const username = at(plain, "ghcr.username");
+    // Quoted only when it is a login: a token stored there by mistake is never shown.
+    const named = typeof username === "string" && LOGIN.test(username) ? `ghcr.username is ${username}` : "ghcr.username is not a GitHub login";
+    if (login !== username) throw new SecretError(`the token belongs to ${login}, but ${named}: if the account changed, set ghcr.username to ${login} first. Nothing was changed`);
+  }
 
   const spent = () => {
     if (valueFile === undefined) return;

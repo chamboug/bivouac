@@ -21,6 +21,7 @@ import { loginLink } from "./login-link.js";
 import { StatusError, TOO_OLD, backupStep, describeState, readState, reconcilerCommand } from "./status.js";
 import { TerminalProgress, interactive, terminalGuide } from "./terminal.js";
 import { REFUSED, SETTABLE, SecretError, setSecret } from "./secret.js";
+import { checkPullToken } from "./ghcr.js";
 import { RebuildError, instanceIdentity } from "./rebuild.js";
 import { checkoutProblems } from "./rebuild-real.js";
 import { SopsError, dockerSops } from "./sops.js";
@@ -485,6 +486,7 @@ async function secret(args: string[], valueFile: string | undefined, ageKey: str
       // Two values changed one after the other are pushed together: the secrets file may already differ.
       checkout: () => checkoutProblems(root, ["secrets/platform.sops.yaml"]),
       log: console.log,
+      pullToken: (token) => checkPullToken(globalThis.fetch, token),
     }, root, path, valueFile);
     if (!result.changed) {
       console.log(`✓ ${path} already holds that value: nothing was changed.`);

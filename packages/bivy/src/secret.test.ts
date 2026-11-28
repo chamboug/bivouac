@@ -9,6 +9,7 @@ import { keyFile, newAgeIdentity } from "./age.js";
 import type { AskSecret } from "./credentials.js";
 import { instanceIdentity } from "./rebuild.js";
 import { REFUSED, SETTABLE, SecretError, readValueFile, setSecret, valueProblem } from "./secret.js";
+import { GhcrError } from "./ghcr.js";
 import { type Sops, dockerSops } from "./sops.js";
 
 const hasDocker = spawnSync("docker", ["info"], { stdio: "ignore" }).status === 0;
@@ -196,8 +197,25 @@ describeWithDocker("bivy secret set", () => {
 
   it("keeps a value that looks like a number as text", async () => {
     const repo = instance();
-    await setSecret({ sops: dockerSops, identity: () => repo.key, ask: typing("0456", "0456"), checkout: () => [], log: () => {} }, repo.root, "ghcr.token");
+    await setSecret({ sops: dockerSops, identity: () => repo.key, ask: typing("0456", "0456"), checkout: () => [], log: () => {}, pullToken: async () => "owner" }, repo.root, "ghcr.token");
     expect(repo.decrypt()).toEqual({ ...PLAIN, ghcr: { username: "owner", token: "0456" } });
+  }, 120_000);
+
+  it("checks a new ghcr.token with GitHub, as bivy configure images does, and changes nothing it refuses", async () => {
+    const repo = instance();
+    const before = readFileSync(join(repo.root, "secrets", "platform.sops.yaml"), "utf8");
+    const deps = { sops: dockerSops, identity: () => repo.key, ask: typing("ghp_new", "ghp_new"), checkout: () => [], log: () => {} };
+    await expect(setSecret({ ...deps, pullToken: async () => {
+      throw new GhcrError("the token can do more than pull images (repo): make one with read:packages only");
+    } }, repo.root, "ghcr.token")).rejects.toThrow(/can do more than pull images.*Nothing was changed/);
+    await expect(setSecret({ ...deps, ask: typing("ghp_new", "ghp_new"), pullToken: async () => "someone" }, repo.root, "ghcr.token"))
+      .rejects.toThrow(/belongs to someone, but ghcr.username is owner: .*set ghcr.username to someone first/);
+    await expect(setSecret({ ...deps, ask: typing("ghp_new", "ghp_new"), pullToken: async () => {
+      throw new TypeError("fetch failed");
+    } }, repo.root, "ghcr.token")).rejects.toThrow(/could not reach GitHub to check the token \(TypeError\)/);
+    await expect(setSecret({ ...deps, ask: typing("ghp_new", "ghp_new") }, repo.root, "ghcr.token")).rejects.toThrow(/cannot be checked with GitHub/);
+    await expect(setSecret({ ...deps, ask: typing("ghp_pasted", "ghp_pasted") }, repo.root, "ghcr.username")).rejects.toThrow(/is not a GitHub login/);
+    expect(readFileSync(join(repo.root, "secrets", "platform.sops.yaml"), "utf8")).toBe(before);
   }, 120_000);
 
   it("keeps values YAML readers disagree on as text, written in quotes", async () => {
