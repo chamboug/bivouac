@@ -21,7 +21,9 @@ The usual answers each fall short:
 
 ### A secure server you never have to think about
 
-The server's system updates itself and restarts at night, about a minute offline. The platform's own parts move to their new versions once a month, in small steps, so there is never a big jump after years of neglect. If an update breaks the web front door or the database, the platform goes back to the version before, and you get an alert.
+The server runs [Flatcar Container Linux](https://www.flatcar.org/), an immutable system: it is not a pile of packages changed one by one, but a whole read-only system, the same on every server, with your apps in containers beside it. An update is a complete new copy of the system, written next to the one running. The server restarts on it at night, about a minute offline, and if the new copy does not start, it goes back to the previous one. Updating is no longer a risk to weigh, so it happens on its own, every time.
+
+The platform's own parts move to their new versions once a month, in small steps, so there is never a big jump after years of neglect. If an update breaks the web front door or the database, the platform goes back to the version before, and you get an alert.
 
 The server shows the internet only what it needs: the web, and SSH with keys only, never a password. Each app has its own database, which the others cannot open. Whether your server is up to date and safe is no longer a question you ask yourself.
 
