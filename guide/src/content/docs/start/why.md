@@ -49,7 +49,7 @@ By default, an app is for the people you invite: one account for every app, sign
 
 ### Apps open to Claude
 
-One line in an app's manifest opens it to Claude. Claude can then read and act in the app from a conversation, as the person signed in: tidy a library, find a book.
+An app can give Claude its own tools, such as finding a book or tidying a library, so a person can use the app from a conversation. The app writes those tools; Bivouac handles the hard part, letting Claude in safely. One line in the app's manifest opens it to Claude, which then signs in as the person, with the same rights, through the same sign-in as the app's invited users.
 
 ### Clear to Claude and to you
 
