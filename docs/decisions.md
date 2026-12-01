@@ -31,7 +31,7 @@ Status: **current** unless marked. *Deferred*: recorded, not built. *Not built*:
 | D19 | Framework-agnostic app contract | |
 | D20 | `backup: { stop: true }` | |
 | D21 | Failed image marked; additive migrations | rollback not built |
-| D22 | Static sites served by Caddy | not built |
+| D22 | Static sites served by Caddy | dropped |
 | D23 | One Nuxt app template | |
 | D24 | Existing CX23 reinstalled in place | |
 | D25 | x86, not Arm | |
@@ -51,7 +51,7 @@ Status: **current** unless marked. *Deferred*: recorded, not built. *Not built*:
 | D39 | `bivy rebuild --test` | |
 | D40 | `auth.` and `gate.` hostnames | |
 | D41 | Public repo in English | |
-| D42 | Resource usage with 30 days of history | history not built |
+| D42 | Resource usage with 30 days of history | history dropped |
 | D43 | No permanent dev or staging instance | |
 | D44 | "Rare, guided, never silent"; build in layers | |
 | D45 | Alerts: Pushover and healthchecks.io | |
@@ -216,6 +216,7 @@ Status: **current** unless marked. *Deferred*: recorded, not built. *Not built*:
 ### D22 — Static sites *(not built)*
 - **Choice**: files in the instance repo's `sites/<name>/` with a `sites/<name>.yml`, served by Caddy's `file_server`, no container. Until built, a site manifest fails validation rather than being served unprotected.
 - **Rejected**: one image per HTML page.
+- **Dropped** (the owner, 1 Dec. 2026): no need for a home page on the domain. Its records still point to the server, which answers nothing there; removing them is a DNS change, for the owner to decide.
 
 ### D23 — One app template
 - **Choice**: Nuxt only. Apps in other frameworks follow the contract by hand (the first `local` app is Next.js, D97). **Rejected**: a Next template while there is a single Next app.
@@ -294,6 +295,7 @@ Status: **current** unless marked. *Deferred*: recorded, not built. *Not built*:
 ### D42 — Resource usage
 - **Choice**: current CPU, memory and disk for the host and each container, on the status page (built, D96); one sample a minute kept 30 days in Postgres (*not built*: the store is to discuss). Disk alert above 80% (D45).
 - **Rejected**: Prometheus and Grafana (two components, hundreds of MB of RAM, from memory).
+- **Dropped** (the owner, 1 Dec. 2026): the 30-day history. Current usage on the status page and the disk alert stay.
 
 ### D43 — Environments
 - **Choice**: no permanent dev or staging instance. Apps are developed on the Mac (`dev:local`, D83); an `<app>-preview` manifest tries an app on the real server; the platform is tested on the miniature platform (D59) and with `bivy rebuild --test`.

@@ -28,7 +28,7 @@ How Bivouac works today, part by part. The reasons are in the [decision log](dec
 - `*.apps.example.org` points to the Primary IPv4 (`A` only, no `AAAA`: D67): a new app needs no DNS change (D13).
 - `auth.apps.example.org`: Pocket ID, **final** (D40). `gate.apps.example.org`: Tinyauth, not built. `status.apps.example.org`: the status page.
 - Reserved app names: `auth`, `gate`, `status`, Postgres and platform names, `*-mcp` (D34).
-- `example.org` and `www.example.org` point to the same IP, for a static page (D22, not built).
+- `example.org` and `www.example.org` point to the same IP; nothing is served there (static sites dropped, D22).
 - An app may also have a custom domain in its manifest.
 - Mail DNS: SPF exists for OVH (`v=spf1 include:mx.ovh.com ~all`) and must never be duplicated; `_dmarc` is `p=none` (D70).
 
@@ -100,7 +100,6 @@ How Bivouac works today, part by part. The reasons are in the [decision log](dec
   mcp: false                # true: Claude may connect to the app's /mcp (D85)
   ```
   The platform injects `DATABASE_URL`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `MCP_RESOURCE` (D85), `SESSION_SECRET` (`local`), and the app's own secrets. `SMTP_*` waits for a send-only relay (D70).
-- **Static sites** (*not built*, D22): `sites/<name>/` and `sites/<name>.yml`, served by Caddy's `file_server`.
 - **Renovate** (Mend's free plan, one run every 4 hours): in app repos, the shared layers only (D81). Base images, once a month (D109), in two steps:
   1. **monorepo** (`renovate.json`): from the 1st to the 3rd, one grouped PR `renovate/base-images` on `packages/manifest/src/platform.ts` (Caddy, Postgres digests, Pocket ID, restic); Renovate merges it once CI is green, weekdays 9:00-17:00 Paris; majors wait for the owner, Postgres majors are never proposed (D29). CI then publishes the reconciler and the status page as `sha-<commit>` and `v1.0.<run number>`;
   2. **instance repo** (`renovate.json`, from `template/`): from the 1st to the 10th, one grouped PR moves `reconciler.image` and `status.image` to the newest `v1.0.<n>` with its digest, merged once Validate is green, same hours; `v1.1.0` or `v2.0.0` waits for the owner. App images are never touched (D5).
@@ -124,7 +123,7 @@ It also runs the nightly backup, the weekly retention and restore test (D74, D75
 
 Properties: **idempotent** (the same code installs, updates and rebuilds); **never deletes data**; **monitored deployment**: a failing image is stopped and marked, not retried until the manifest changes (D21).
 
-**Not built yet** (layer 6 and on demand): archiving on removal (D18), automatic rollback to the previous image (D21), static sites (D22), Tinyauth (D10), resource history (D42).
+**Not built yet** (layer 6 and on demand): archiving on removal (D18), automatic rollback to the previous image (D21), Tinyauth (D10). Dropped: static sites (D22), resource history (D42).
 
 ## GitHub tokens
 
