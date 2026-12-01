@@ -1228,7 +1228,7 @@ Record what was done in the operations log.
 
 ## 21. Monthly base updates (D109)
 
-Nothing to do when it works. On the 1st (Paris time), Renovate opens
+Nothing to do when it works. From the 1st to the 3rd (Paris time), Renovate opens
 `renovate/base-images` on the monorepo (Caddy, Postgres digests, Pocket ID,
 restic) and merges it once CI is green, on a weekday between 9:00 and 17:00.
 CI publishes `v1.0.<n>`; between the 1st and the 10th, Renovate moves

@@ -5,7 +5,7 @@
   "timezone": "Europe/Paris",
   "schedule": ["* * 1-10 * *"],
   "automergeSchedule": ["* 9-16 * * 1-5"],
-  "dependencyDashboard": { "enabled": true },
+  "dependencyDashboard": true,
   "vulnerabilityAlerts": { "enabled": false },
   "automerge": true,
   "automergeType": "pr",
