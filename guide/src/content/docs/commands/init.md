@@ -74,6 +74,7 @@ A computer holds one platform per user: `bivy init` refuses on a computer that a
 8. **The DNS.** `bivy` shows the records it will add: `*.<platform domain>` pointing to the server, and a `_dmarc` record if your domain has none. Type the platform's domain again to allow them. Nothing else in your DNS is changed or removed. `bivy` then waits until the public DNS answers (up to an hour) and the sign-in page has a valid certificate.
 9. **Your account.** `bivy` opens the sign-in service's first-admin page to your computer's public IPv4 only, and asks you to open it in your browser. Create your account, then add a second passkey on another device. `bivy` shows the account created: if it is yours, type `done`. It then closes the page and checks there is exactly one account.
 10. **A test alert**, if you set up alerts: a message arrives on your phone.
+11. **Renovate.** `bivy` shows a link that installs Renovate, a GitHub app, and the name of your repository. Choose "Only select repositories", pick that repository alone, then Install, and type `done`. Once a month, Renovate moves your platform to the newest version: without it, nothing on the server is ever updated. `bivy` cannot check the installation itself, so it takes your word.
 
 Before writing the DNS, `bivy` stops if the platform's names already point elsewhere, have an IPv6 (`AAAA`) record, or have a CAA record that does not allow Let's Encrypt.
 
@@ -124,6 +125,14 @@ Nothing else is changed or removed. From then on, the sign-in page is public: it
 │  done
   closing the first-admin page again: the server picks the change up within a minute or two…
   one admin account, and the first-admin page is closed again
+· Renovate
+
+  ▶ Install Renovate on your instance repo: it moves the platform to each new version, once a month (D109).
+    Open https://github.com/apps/renovate/installations/new, choose "Only select repositories", pick you/bivouac-platform alone, then Install.
+    Renovate can then write to that repo, and so update the server: give it no other.
+│
+◇  Type 'done' once Renovate is installed:
+│  done
 
 ✓ The platform runs on 203.0.113.10: https://auth.apps.example.org, configuration in /Users/you/bivouac-platform (you/bivouac-platform).
   Left for later: bivy configure backups, bivy configure alerts, bivy configure mail, bivy configure images. Without backups, keep no real data on it.

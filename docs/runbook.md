@@ -1132,7 +1132,9 @@ confirmation, asks again; Ctrl-C stops with nothing created (or the DNS
 untouched), and the next run resumes at that question. Anything but `done`
 after the first admin is created stops the run with `/setup` still open to
 your address. After `done`, the first-admin page closes when the server next
-reads Git (a minute or two).
+reads Git (a minute or two). The last question waits for `done` once Renovate
+is installed on the instance repo, "Only select repositories", that repo
+alone (D109); bivy holds no GitHub token and cannot check it.
 
 **Git identity**: bivy stops before any question if git has no `user.name`
 or `user.email`, since it commits to the instance repo in the owner's name.

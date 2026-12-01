@@ -34,6 +34,8 @@ import type { Sops } from "./sops.js";
 export const TEMPLATE = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "template");
 const RECONCILER = "docker exec bivouac-reconciler node packages/reconciler/dist/main.js";
 const NEW_REPO_LINK = "https://github.com/new?name=bivouac-platform&visibility=private&owner=@me&description=Bivouac+instance";
+/** GitHub's page installing an app (docs.github.com, "Installing a GitHub App from a third party"). */
+const RENOVATE_INSTALL = "https://github.com/apps/renovate/installations/new";
 const LOCATIONS: Record<string, string> = { fsn1: "Falkenstein, Germany", nbg1: "Nuremberg, Germany", hel1: "Helsinki, Finland", ash: "Ashburn, USA", hil: "Hillsboro, USA", sin: "Singapore" };
 
 export class InitError extends Error {}
@@ -479,6 +481,17 @@ async function run(deps: InitDependencies, state: InitState): Promise<InitState>
       deps.log("  a test message is on its way to your phone");
     });
   }
+  // Without it the platform's parts never move, and only the 45-day alert tells (D109). bivy holds no
+  // GitHub token (D99), so it cannot see the installation: the owner's word is all it has.
+  await step(c, state, "Renovate", async () => {
+    ask.log([
+      "",
+      "  ▶ Install Renovate on your instance repo: it moves the platform to each new version, once a month (D109).",
+      `    Open ${RENOVATE_INSTALL}, choose "Only select repositories", pick ${repositoryPath(answers.repository)} alone, then Install.`,
+      "    Renovate can then write to that repo, and so update the server: give it no other.",
+    ].join("\n"));
+    while (!(await ask.typed("Type 'done' once Renovate is installed:", "done"))) ask.log("  not 'done': install it first, or Ctrl-C to stop (bivy init carries on here next time).");
+  });
   renameSync(deps.stateFile, `${deps.stateFile}.done-${state.run}`);
   return state;
 }
