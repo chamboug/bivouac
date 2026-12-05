@@ -1,17 +1,38 @@
 {
-  "name": "@bivouac/bivy",
-  "version": "0.0.0",
-  "private": true,
+  "name": "@bivouacjs/cli",
+  "version": "1.0.0",
+  "description": "bivy, the command line of Bivouac: create, check, back up and rebuild a self-hosting platform.",
   "license": "MIT",
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/chamboug/bivouac.git",
+    "directory": "packages/bivy"
+  },
+  "homepage": "https://github.com/chamboug/bivouac",
+  "engines": {
+    "node": ">=24"
+  },
   "bin": {
     "bivy": "./dist/cli.js"
   },
+  "files": [
+    "dist",
+    "!dist/**/*.test.*",
+    "!dist/**/*.tsbuildinfo",
+    "!dist/**/*.map",
+    "template"
+  ],
   "scripts": {
-    "build": "tsc -b"
+    "build": "tsc -b",
+    "prepack": "node ../../scripts/pack-files.ts copy --template",
+    "postpack": "node ../../scripts/pack-files.ts clean"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "dependencies": {
-    "@bivouac/manifest": "0.0.0",
+    "@bivouacjs/core": "1.0.0",
     "@clack/prompts": "1.9.0",
     "yaml": "^2.9.1"
   }

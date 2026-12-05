@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
-import { appManifestSchema, generateCaddyfile } from "@bivouac/manifest";
+import { appManifestSchema, generateCaddyfile } from "@bivouacjs/core";
 import { validateCaddyfile } from "./caddy.js";
 
 // Caddy runs in Docker. In CI Docker is always there, so never skip there.

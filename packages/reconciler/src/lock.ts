@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { PLATFORM_CONTAINERS } from "@bivouac/manifest";
+import { PLATFORM_CONTAINERS } from "@bivouacjs/core";
 
 /**
  * One job at a time touches the backups: the nightly backup (with its

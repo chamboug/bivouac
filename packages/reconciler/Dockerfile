@@ -17,7 +17,7 @@ COPY package.json package-lock.json ./
 COPY packages/manifest/package.json packages/manifest/
 COPY packages/bivy/package.json packages/bivy/
 COPY packages/reconciler/package.json packages/reconciler/
-RUN npm ci --ignore-scripts --omit=dev --workspace @bivouac/reconciler
+RUN npm ci --ignore-scripts --omit=dev --workspace @bivouacjs/reconciler
 
 # sops decrypts the instance's secrets. Its official image ships a static
 # binary, which runs as is on Alpine (verified, v3.13.3, D47).

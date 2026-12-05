@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { appManifestSchema } from "@bivouac/manifest";
+import { appManifestSchema } from "@bivouacjs/core";
 import { Hetzner } from "./hetzner.js";
 import { HOST_KEY_PATH, secretsIn } from "./hostkey.js";
 import { spawnSync } from "node:child_process";

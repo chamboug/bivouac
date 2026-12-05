@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Watch, loadAlertCredentials, sendPushover } from "./alerts.js";
 import { Api, platformState, readLastPass } from "./api.js";
-import { API_PORT, loadInstance } from "@bivouac/manifest";
+import { API_PORT, loadInstance } from "@bivouacjs/core";
 import { BackupScheduler, backupPlan, readBackupRequest, requestBackup, runBackup, runMaintenance, runRestoreTest, type BackupRequest } from "./backup.js";
 import { appBeingRestored, readLock } from "./lock.js";
 import { parseRestoreArgs, restoreApp } from "./restore.js";

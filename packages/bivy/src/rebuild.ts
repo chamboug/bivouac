@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { spawnSync } from "node:child_process";
-import { AUTH_SUBDOMAIN, loadInstance, type AppManifest, type PlatformConfig, type SshKeys } from "@bivouac/manifest";
+import { AUTH_SUBDOMAIN, loadInstance, type AppManifest, type PlatformConfig, type SshKeys } from "@bivouacjs/core";
 import { GitHub, repositoryPath } from "./github.js";
 import { Hetzner, orderableTypes, type FirewallRule, type Image, type Labels } from "./hetzner.js";
 import { HOST_KEY_PATH, keyPart, withHostKey, type HostKeyPair } from "./hostkey.js";

@@ -9,7 +9,7 @@ import {
   PLATFORM_NETWORKS,
   POCKET_ID_PORT,
   type PlatformConfig,
-} from "@bivouac/manifest";
+} from "@bivouacjs/core";
 import { MANAGED_LABEL, ensureContainer, waitHealthy, type ContainerSpec, type EnsureResult } from "./containers.js";
 import type { Docker } from "./docker.js";
 import { closePlatformDatabases, connectionString, ensureDatabase, type PostgresServer } from "./postgres.js";

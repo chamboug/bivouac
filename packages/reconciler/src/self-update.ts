@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
-import { reconcilerImageSchema } from "@bivouac/manifest";
+import { reconcilerImageSchema } from "@bivouacjs/core";
 import { writeIfChanged } from "./base.js";
 import type { Observation } from "./alerts.js";
 import type { Docker } from "./docker.js";

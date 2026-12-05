@@ -1,4 +1,4 @@
-import { AUTH_SUBDOMAIN, PLATFORM_NETWORKS, appContainerName, envReferences, type AppManifest } from "@bivouac/manifest";
+import { AUTH_SUBDOMAIN, PLATFORM_NETWORKS, appContainerName, envReferences, type AppManifest } from "@bivouacjs/core";
 import type { Runtime } from "./base.js";
 import { ensureContainer, waitFor } from "./containers.js";
 import { appBeingRestored, interruptedRestore } from "./lock.js";

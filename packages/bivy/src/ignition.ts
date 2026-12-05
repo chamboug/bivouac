@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseDocument, stringify } from "yaml";
-import type { PlatformConfig, SshKeys } from "@bivouac/manifest";
+import type { PlatformConfig, SshKeys } from "@bivouacjs/core";
 import { MAX_USER_DATA_BYTES, secretsIn } from "./hostkey.js";
 
 /**

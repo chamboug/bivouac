@@ -1,15 +1,15 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { loadInstance } from "@bivouac/manifest";
+import { loadInstance } from "@bivouacjs/core";
 import { parse } from "yaml";
 import { AskError, type Asker } from "./ask.js";
 import type { DnsProvider, DnsRecord, PublicDns } from "./dns.js";
 import { HOST_KEY_PATH } from "./hostkey.js";
-import { type InitDependencies, type InitState, init, summary } from "./init.js";
+import { type InitDependencies, type InitState, TEMPLATE, init, summary } from "./init.js";
 import type { CommandOutput, Remote } from "./remote.js";
 import type { Offer, ServerProvider } from "./server-provider.js";
 import { dockerSops } from "./sops.js";
@@ -244,8 +244,15 @@ const typedAll = () => ["apps.example.org", "stored", "apps.example.org", "done"
 describeWithDocker("bivy init", () => {
   it("goes from an empty project to a running platform, asking for consent three times", async () => {
     // A typo in each domain confirmation: asked again, nothing stops (D99 trial).
-    const run = setup({ answers: {}, typed: ["apps.example.com", "apps.example.org", "stored", "apps.exmple.org", "apps.example.org", "done", "done"] });
+    // The template as the published package carries it: npm never packs a `.gitignore` (D114).
+    const packed = mkdtempSync(join(tmpdir(), "bivy-template-"));
+    cpSync(TEMPLATE, packed, { recursive: true });
+    renameSync(join(packed, ".gitignore"), join(packed, "gitignore"));
+    const run = setup({ answers: {}, typed: ["apps.example.com", "apps.example.org", "stored", "apps.exmple.org", "apps.example.org", "done", "done"] }, { template: packed });
     const state = await init(run.deps);
+    rmSync(packed, { recursive: true, force: true });
+    expect(readFileSync(join(run.dir, ".gitignore"), "utf8")).toBe(readFileSync(join(TEMPLATE, ".gitignore"), "utf8"));
+    expect(existsSync(join(run.dir, "gitignore"))).toBe(false);
 
     // The instance repo, pushed to the empty repo, valid, its secrets encrypted for the new age key.
     const instance = loadInstance(run.dir);

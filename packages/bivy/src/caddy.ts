@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { PLATFORM_IMAGES } from "@bivouac/manifest";
+import { PLATFORM_IMAGES } from "@bivouacjs/core";
 
 /** Caddy runs in its official container, like Butane (D31), at the platform's version. */
 export const CADDY_IMAGE = PLATFORM_IMAGES.caddy;

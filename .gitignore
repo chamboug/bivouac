@@ -5,3 +5,7 @@ dist/
 keys.txt
 *.agekey
 .DS_Store
+
+# Copied by scripts/pack-files.ts while packing, removed after
+packages/*/LICENSE
+packages/bivy/template/

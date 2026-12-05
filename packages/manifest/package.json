@@ -1,9 +1,24 @@
 {
-  "name": "@bivouac/manifest",
-  "version": "0.0.0",
-  "private": true,
+  "name": "@bivouacjs/core",
+  "version": "1.0.0",
+  "description": "Bivouac's shared core: the manifest schema, instance validation, and what bivy and the reconciler both compute.",
   "license": "MIT",
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/chamboug/bivouac.git",
+    "directory": "packages/manifest"
+  },
+  "homepage": "https://github.com/chamboug/bivouac",
+  "engines": {
+    "node": ">=24"
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.test.*",
+    "!dist/**/*.tsbuildinfo",
+    "!dist/**/*.map"
+  ],
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -11,7 +26,12 @@
     }
   },
   "scripts": {
-    "build": "tsc -b"
+    "build": "tsc -b",
+    "prepack": "node ../../scripts/pack-files.ts copy",
+    "postpack": "node ../../scripts/pack-files.ts clean"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "dependencies": {
     "yaml": "^2.9.1",

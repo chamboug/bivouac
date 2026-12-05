@@ -1,0 +1,91 @@
+# Publishes bivy to npm when a `cli-v<x.y.z>` tag is pushed (D114). The tag
+# comes from `npm run release`. No token anywhere: npm trusts this workflow
+# by name (trusted publishing, OIDC) and adds a provenance statement saying
+# which commit and workflow built each version. A package must exist on npm
+# before it can trust a workflow: the first version of each was published by
+# hand (runbook section 23).
+name: Publish bivy
+
+on:
+  push:
+    tags: ["cli-v*"]
+
+permissions:
+  contents: read
+
+# One release at a time, never cancelled halfway between the two packages.
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  # Everything that runs dependencies' code (TypeScript, Vitest) happens here,
+  # in a job that cannot ask npm for anything: it hands over two tarballs.
+  pack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: The tag is on main and names the packages' version
+        run: |
+          version="${GITHUB_REF_NAME#cli-v}"
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
+          for package in packages/bivy packages/manifest; do
+            found=$(node -p "require('./$package/package.json').version")
+            [ "$found" = "$version" ] || { echo "::error::$package is $found, the tag says $version"; exit 1; }
+          done
+      # No install scripts: a dependency's own script could change what is packed.
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: npx vitest run packages/bivy packages/manifest
+      - run: mkdir packs && npm pack -w packages/manifest -w packages/bivy --pack-destination packs
+      # The packages as a newcomer gets them: installed alone, bivy answers
+      # and finds its template.
+      - name: Install the tarballs and run bivy
+        run: |
+          prefix=$(mktemp -d)
+          npm install --global --prefix "$prefix" --ignore-scripts packs/*.tgz
+          "$prefix/bin/bivy" --help >/dev/null
+          test -f "$prefix/lib/node_modules/@bivouacjs/cli/template/platform.yml"
+          test -f "$prefix/lib/node_modules/@bivouacjs/cli/template/gitignore"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packs
+          path: packs/*.tgz
+          retention-days: 7
+
+  # Only this job may ask npm for a publishing token; it runs no package code.
+  publish:
+    needs: pack
+    # Trusted publishing works on GitHub-hosted runners only (npm docs).
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      # Trusted publishing needs npm 11.5.1 or later (npm docs).
+      - run: npm --version
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packs
+          path: packs
+      # core first: the CLI depends on its exact version. A rerun after a
+      # failure skips what is already published (npm refuses a version twice).
+      - name: Publish
+        run: |
+          version="${GITHUB_REF_NAME#cli-v}"
+          for name in core cli; do
+            if npm view "@bivouacjs/$name@$version" version >/dev/null 2>&1; then
+              echo "@bivouacjs/$name@$version is already published"
+            else
+              npm publish "packs/bivouacjs-$name-$version.tgz" --access public
+            fi
+          done

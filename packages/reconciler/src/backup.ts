@@ -1,6 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statfsSync } from "node:fs";
 import { join } from "node:path";
-import { PLATFORM_CONTAINERS, PLATFORM_IMAGES, PLATFORM_NETWORKS, appContainerName, type AppManifest, type PlatformConfig } from "@bivouac/manifest";
+import { PLATFORM_CONTAINERS, PLATFORM_IMAGES, PLATFORM_NETWORKS, appContainerName, type AppManifest, type PlatformConfig } from "@bivouacjs/core";
 import { redact, type Observation } from "./alerts.js";
 import { POCKET_ID_DATABASE, postgresServer, writeIfChanged, type Runtime } from "./base.js";
 import { createBody, waitFor, type ContainerSpec } from "./containers.js";

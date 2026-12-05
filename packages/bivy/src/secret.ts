@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { checkEncryptedFile } from "@bivouac/manifest";
+import { checkEncryptedFile } from "@bivouacjs/core";
 import { parse } from "yaml";
 import { recipientOf } from "./configure.js";
 import { GhcrError } from "./ghcr.js";

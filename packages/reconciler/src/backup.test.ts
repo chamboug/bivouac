@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { appManifestSchema } from "@bivouac/manifest";
+import { appManifestSchema } from "@bivouacjs/core";
 import type { Runtime } from "./base.js";
 import { BackupScheduler, readBackupRequest, requestBackup, backupPlan, backupWeek, dumpsFit, markLatestIncomplete, parseCount, retentionCommands, isDue, restartPaused, type BackupPlan } from "./backup.js";
 import { writeFileSync, mkdirSync, existsSync } from "node:fs";

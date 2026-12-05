@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { PLATFORM_CONTAINERS, PLATFORM_IMAGES } from "@bivouac/manifest";
+import { PLATFORM_CONTAINERS, PLATFORM_IMAGES } from "@bivouacjs/core";
 import { BACKUP_CONTAINER, POCKET_ID_USERS, POCKET_ID_USERS_IS_TABLE, RESTIC_HOST, checked, dumpDatabase, lastLine, runRestic, type BackupPlan } from "./backup.js";
 import { POCKET_ID_DATABASE, joinPlatformNetworks, postgresServer, type Runtime } from "./base.js";
 import { waitHealthy } from "./containers.js";

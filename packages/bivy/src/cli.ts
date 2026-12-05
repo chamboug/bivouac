@@ -4,7 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { loadInstance } from "@bivouac/manifest";
+import { loadInstance } from "@bivouacjs/core";
 import { IgnitionError, buildButane, compileButane } from "./ignition.js";
 import { validateInstance } from "./validate.js";
 import { rebuildCommand } from "./rebuild-cli.js";

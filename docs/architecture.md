@@ -138,7 +138,7 @@ Verified: GHCR accepts only classic PATs; on GitHub Free organization secrets do
 
 ## `bivy`, the CLI
 
-TypeScript on Node LTS (`packages/bivy`), run with `npx` or as an image. It talks to official APIs directly and depends on neither `gh`, `hcloud` nor `sops` (D31); it asks for each credential itself and keeps it in `~/.config/bivouac/` (D93). Adapters behind written contracts: [`docs/adapters.md`](adapters.md).
+TypeScript on Node LTS (`packages/bivy`), published on npm as `@bivouacjs/cli` with `@bivouacjs/core` (`packages/manifest`), one version for both, Node 24 at least; a `cli-v<x.y.z>` tag made by `npm run release` publishes them from CI, and the package carries the instance repo template (D114, runbook section 23). It talks to official APIs directly and depends on neither `gh`, `hcloud` nor `sops` (D31); it asks for each credential itself and keeps it in `~/.config/bivouac/` (D93). Adapters behind written contracts: [`docs/adapters.md`](adapters.md).
 
 The commands that reach the server log in with `--ssh-key`, else the key remembered in `~/.config/bivouac/ssh-key`, else the one key in `~/.ssh`; with several, a person at a terminal picks one from a list, once, and `bivy init` remembers the key it set up; without a terminal, `~/.ssh/id_ed25519` as before (`ssh-key.ts`, D112).
 

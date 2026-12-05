@@ -1,4 +1,4 @@
-import type { AppManifest } from "@bivouac/manifest";
+import type { AppManifest } from "@bivouacjs/core";
 import { describe, expect, it } from "vitest";
 import type { Progress } from "./guide.js";
 import { COPIES_OFFERED, readCopies, readPlan, restoreAppCommand, restoreCommand, when, type RestoreRemote, type RestoreRequest } from "./restore.js";

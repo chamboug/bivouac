@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { SshKeys } from "@bivouac/manifest";
+import type { SshKeys } from "@bivouacjs/core";
 
 /**
  * The SSH keys allowed to log in as `core`, from the instance repo's

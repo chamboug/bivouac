@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { appManifestSchema } from "@bivouac/manifest";
+import { appManifestSchema } from "@bivouacjs/core";
 import { chooseRebuildSnapshot, parsePlatformRestoreArgs, readRebuildState, rebuildTargets } from "./rebuild.js";
 import type { Snapshot } from "./restore.js";
 

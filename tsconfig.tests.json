@@ -12,6 +12,7 @@
   "include": [
     "packages/*/src/**/*.ts",
     "packages/*/e2e/**/*.ts",
+    "scripts/**/*.ts",
     "vitest.e2e.config.ts"
   ]
 }

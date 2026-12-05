@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { encryptedEntries, loadInstance, readSopsConfigRecipients } from "@bivouac/manifest";
+import { encryptedEntries, loadInstance, readSopsConfigRecipients } from "@bivouacjs/core";
 import { parse, parseDocument, stringify } from "yaml";
 import { AskError, type Asker } from "./ask.js";
 import { GhcrError, checkPullToken } from "./ghcr.js";

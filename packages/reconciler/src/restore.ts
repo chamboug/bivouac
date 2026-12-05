@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, rmSync, statfsSync } from "node:fs";
 import { join } from "node:path";
-import { PLATFORM_CONTAINERS, PLATFORM_IMAGES, PLATFORM_NETWORKS, appContainerName, type AppManifest } from "@bivouac/manifest";
+import { PLATFORM_CONTAINERS, PLATFORM_IMAGES, PLATFORM_NETWORKS, appContainerName, type AppManifest } from "@bivouacjs/core";
 import { checkHealth } from "./apps.js";
 import { BACKUP_CONTAINER, RESTIC_HOST, checked, dumpDatabase, lastLine, runOneOff, runRestic, type BackupPlan } from "./backup.js";
 import { joinPlatformNetworks, postgresServer, type Runtime } from "./base.js";

@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { resolve4 } from "node:dns/promises";
 import * as prompts from "@clack/prompts";
-import { loadInstance } from "@bivouac/manifest";
+import { loadInstance } from "@bivouacjs/core";
 import { AgeKeyError, keepIdentity, pastedIdentity } from "./agekey.js";
 import { CredentialError, credential, readCredential } from "./credentials.js";
 import { GitHub, repositoryPath } from "./github.js";

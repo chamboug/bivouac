@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { AUTH_SUBDOMAIN, isPublicAddress, loadInstance, repositorySchema } from "@bivouac/manifest";
+import { AUTH_SUBDOMAIN, isPublicAddress, loadInstance, repositorySchema } from "@bivouacjs/core";
 import { parse, parseDocument, stringify } from "yaml";
 import { type AgeIdentity, keyFile, newAgeIdentity } from "./age.js";
 import { AskError, type Asker } from "./ask.js";
@@ -31,7 +31,21 @@ import type { Sops } from "./sops.js";
  * written (rule 5).
  */
 
-export const TEMPLATE = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "template");
+/**
+ * The instance repo template: at the monorepo's root in a clone, inside the
+ * package once published (copied there by `scripts/pack-files.ts`, D114).
+ * The clone is recognised by its root `package.json`, never by a folder
+ * named `template` alone, which in `node_modules` could be any package.
+ */
+const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+function inMonorepo(): boolean {
+  try {
+    return (JSON.parse(readFileSync(join(PACKAGE_ROOT, "..", "..", "package.json"), "utf8")) as { name?: unknown }).name === "bivouac";
+  } catch {
+    return false;
+  }
+}
+export const TEMPLATE = inMonorepo() ? join(PACKAGE_ROOT, "..", "..", "template") : join(PACKAGE_ROOT, "template");
 const RECONCILER = "docker exec bivouac-reconciler node packages/reconciler/dist/main.js";
 const NEW_REPO_LINK = "https://github.com/new?name=bivouac-platform&visibility=private&owner=@me&description=Bivouac+instance";
 /** GitHub's page installing an app (docs.github.com, "Installing a GitHub App from a third party"). */
@@ -231,6 +245,8 @@ function writeInstance(deps: InitDependencies, state: InitState, answers: InitAn
   const work = `${answers.dir}.bivy-${state.run}`;
   rmSync(work, { recursive: true, force: true });
   cpSync(deps.template ?? TEMPLATE, work, { recursive: true });
+  // npm never packs a `.gitignore`: the published template carries it as `gitignore`.
+  if (existsSync(join(work, "gitignore")) && !existsSync(join(work, ".gitignore"))) renameSync(join(work, "gitignore"), join(work, ".gitignore"));
   const platformPath = join(work, "platform.yml");
   const document = parseDocument(readFileSync(platformPath, "utf8"));
   document.set("domain", answers.domain);

@@ -13,7 +13,7 @@ import { newHostKey } from "./hostkey.js";
 import { InitError, init, showOnce, summary, type InitDependencies } from "./init.js";
 import { OvhDns, ovhKeysLink } from "./ovh.js";
 import { RebuildError, curlProbe, instanceIdentity } from "./rebuild.js";
-import { loadInstance } from "@bivouac/manifest";
+import { loadInstance } from "@bivouacjs/core";
 import { checkoutProblems } from "./rebuild-real.js";
 import { SshRemote, scanHostKey } from "./remote.js";
 import { HetznerProvider } from "./server-provider.js";

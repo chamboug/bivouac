@@ -1,7 +1,7 @@
 import { closeSync, copyFileSync, existsSync, openSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { AUTH_SUBDOMAIN, type AppManifest, type PlatformConfig, type SshKeys } from "@bivouac/manifest";
+import { AUTH_SUBDOMAIN, type AppManifest, type PlatformConfig, type SshKeys } from "@bivouacjs/core";
 import { repositoryPath } from "./github.js";
 import { HetznerError, orderableTypes, type Hetzner, type Image, type PrimaryIp, type Server } from "./hetzner.js";
 import { keyPart, withHostKey, type HostKeyPair } from "./hostkey.js";

@@ -3,7 +3,7 @@ import { existsSync, readFileSync, statfsSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { BlockList } from "node:net";
 import { join } from "node:path";
-import { PLATFORM_CONTAINERS, PLATFORM_NETWORKS, STATUS_APP, appContainerName } from "@bivouac/manifest";
+import { PLATFORM_CONTAINERS, PLATFORM_NETWORKS, STATUS_APP, appContainerName } from "@bivouacjs/core";
 import type { Runtime } from "./base.js";
 import { writeIfChanged } from "./base.js";
 import { MANAGED_LABEL } from "./containers.js";

@@ -12,7 +12,7 @@ import {
   API_PORT,
   statusApp,
   withStatusApp,
-} from "@bivouac/manifest";
+} from "@bivouacjs/core";
 import { saveAlertCredentials } from "./alerts.js";
 import { apiToken } from "./api.js";
 import { ensureApp, type AppResult } from "./apps.js";

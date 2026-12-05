@@ -1368,3 +1368,65 @@ restore the safety copy the error names.
 **Afterwards**: once a fixed Pocket ID is out, remove the package rule; the
 next monthly update moves it. The kept `bivouac_r…` database is not backed up
 and stays until the owner asks to drop it (`DROP DATABASE`, consent).
+
+## 23. Publishing `bivy` to npm (D114)
+
+`@bivouacjs/cli` and `@bivouacjs/core` share one version number and are
+published together by `.github/workflows/publish.yml`, when a `cli-v<x.y.z>`
+tag is pushed. Nothing on the server changes: a platform keeps running
+whatever `bivy` its owner has installed.
+
+### A release (Claude)
+
+1. On `main`, CI green, no change to a tracked file. Pick the step by
+   semantic versioning (D114): **major** if a command or flag was removed or
+   changed meaning, the minimum Node rose, or this `bivy` needs a newer
+   reconciler on the server; **minor** for a new command or flag; **patch**
+   otherwise.
+2. `npm run release -- patch|minor|major`: it commits `bivy <x.y.z>` and tags
+   `cli-v<x.y.z>`, and pushes nothing.
+3. `git push origin main cli-v<x.y.z>`, then follow the run:
+   `gh run list --workflow publish.yml`. A run that failed after publishing
+   `core` can be run again (by the owner, `gh` cannot): it skips what is
+   already published.
+4. Check: `npm view @bivouacjs/cli version` gives the new number, and
+   `npx @bivouacjs/cli@<x.y.z> --help` answers.
+
+A version cannot be published twice, nor be removed after 72 hours (npm's
+unpublish policy, from memory). A broken version is fixed by the next patch,
+and marked with `npm deprecate` by the owner if it could harm.
+
+### The first publication (the owner, once)
+
+npm trusts a workflow only for a package that already exists, so the first
+version of each package is published by hand, from the owner's Mac.
+
+1. In a **fresh copy** at the commit of `main` Claude names (its packages at
+   `1.0.0`), never the everyday checkout (`npm publish` packs what is on
+   disk, untracked files and old `dist` included):
+   `git clone https://github.com/chamboug/bivouac.git /tmp/bivouac-release && cd /tmp/bivouac-release && git checkout <commit> && npm ci --ignore-scripts && npm run build`.
+2. `npm pack --dry-run -w packages/manifest -w packages/bivy`: Claude reads
+   the list with the owner (about 17 and 92 files: `dist`, README, LICENSE
+   and, for `cli`, the template with `gitignore`; no test, map or key).
+3. `npm login` (the browser opens, two-factor authentication), then
+   `npm whoami` names the owner's account.
+4. `npm publish -w packages/manifest`, then `npm publish -w packages/bivy`
+   (each asks for the two-factor code). `npm view @bivouacjs/cli` shows the
+   package. Claude then tags that commit `cli-v1.0.0` and pushes the tag;
+   the workflow finds both versions published and publishes nothing.
+5. On npmjs.com, for **each** of the two packages, Settings, "Trusted
+   Publisher", GitHub Actions: organization or user `chamboug`, repository
+   `bivouac`, workflow `publish.yml`, no environment, allow `npm publish`.
+   Then "Publishing access": "Require two-factor authentication and disallow
+   tokens".
+6. On GitHub, Settings, Rules, Rulesets: a new tag ruleset `cli-v*`,
+   targeting `refs/tags/cli-v*`, with "Restrict creations", "Restrict
+   updates" and "Restrict deletions", and "Repository admin" as the only
+   bypass. Without "Restrict creations", anything that can push to the repo
+   could create a tag, and so publish (the workflow that runs is the tagged
+   commit's own copy). The `app-layers-v*` ruleset does not restrict
+   creations either; adding it there is the owner's call.
+7. `npm logout`, and delete `/tmp/bivouac-release`.
+8. **Within 2 days** (or the trusted publisher expires and must be made
+   again), Claude cuts a patch release from CI. It is the first version with
+   a provenance statement, which npm's page of the package shows.

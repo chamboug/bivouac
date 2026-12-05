@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { loadInstance } from "@bivouac/manifest";
+import { loadInstance } from "@bivouacjs/core";
 import { parse, stringify } from "yaml";
 import { keyFile, newAgeIdentity } from "./age.js";
 import { AskError, type Asker, terminalAsker } from "./ask.js";

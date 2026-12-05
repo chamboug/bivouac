@@ -1,4 +1,4 @@
-import type { AppManifest } from "@bivouac/manifest";
+import type { AppManifest } from "@bivouacjs/core";
 import { Cancelled, type Guide, type Progress } from "./guide.js";
 import { shellQuote } from "./ssh.js";
 import { failed } from "./say.js";

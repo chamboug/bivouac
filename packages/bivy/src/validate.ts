@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Instance, type ValidationError, generateCaddyfile, loadInstance, withStatusApp } from "@bivouac/manifest";
+import { type Instance, type ValidationError, generateCaddyfile, loadInstance, withStatusApp } from "@bivouacjs/core";
 import { CaddyError, validateCaddyfile } from "./caddy.js";
 import { EXAMPLE_IPV6, IPV6_PLACEHOLDER, IgnitionError, buildButane, compileButane } from "./ignition.js";
 

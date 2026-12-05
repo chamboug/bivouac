@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statfsSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import { ALLOWED_EXTENSIONS, PLATFORM_IMAGES, type AppManifest } from "@bivouac/manifest";
+import { ALLOWED_EXTENSIONS, PLATFORM_IMAGES, type AppManifest } from "@bivouacjs/core";
 import { POCKET_ID_USERS_IS_TABLE, REBUILD_CONTAINERS, checked, dumpsFit, lastLine, runOneOff, runRestic, type BackupPlan } from "./backup.js";
 import { POCKET_ID_DATABASE, joinPlatformNetworks, postgresServer, type Runtime } from "./base.js";
 import { APP_CONNECTION_LIMIT } from "./apps.js";

@@ -16,8 +16,10 @@ in [`docs/brand`](docs/brand/README.md).
 ## Layout
 
 - `packages/manifest`: schema of app and site manifests, and validation of an
-  instance repo (shared by the CLI and the reconciler).
-- `packages/bivy`: the `bivy` CLI: `init`, `configure`, `rebuild [--test]`,
+  instance repo (shared by the CLI and the reconciler), published on npm as
+  `@bivouacjs/core`.
+- `packages/bivy`: the `bivy` CLI, published on npm as `@bivouacjs/cli`:
+  `init`, `configure`, `rebuild [--test]`,
   `restore`, `ssh`, `exec`, `validate`, `ignition`.
 - `packages/reconciler`: the reconciler that runs on the server: it follows the
   instance repo, runs the base services and the apps, the nightly backups and

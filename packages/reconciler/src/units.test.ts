@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appManifestSchema } from "@bivouac/manifest";
+import { appManifestSchema } from "@bivouacjs/core";
 import { appEnvironment } from "./apps.js";
 import { pocketIdConfigEnv } from "./base.js";
 import { createBody, fingerprint, parsePorts } from "./containers.js";

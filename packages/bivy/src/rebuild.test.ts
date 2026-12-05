@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { appManifestSchema } from "@bivouac/manifest";
+import { appManifestSchema } from "@bivouacjs/core";
 import { GitHub } from "./github.js";
 import { Hetzner } from "./hetzner.js";
 import { HOST_KEY_PATH, secretsIn } from "./hostkey.js";

@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { createHmac } from "node:crypto";
 import { existsSync, lstatSync } from "node:fs";
 import { join } from "node:path";
-import { appSecretNameProblem, appSecretsFile, type AppManifest } from "@bivouac/manifest";
+import { appSecretNameProblem, appSecretsFile, type AppManifest } from "@bivouacjs/core";
 import { z } from "zod";
 
 /** The platform's secrets file in the instance repo, encrypted with SOPS. */
