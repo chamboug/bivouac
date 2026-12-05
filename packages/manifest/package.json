@@ -1,6 +1,6 @@
 {
   "name": "@bivouacjs/core",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "Bivouac's shared core: the manifest schema, instance validation, and what bivy and the reconciler both compute.",
   "license": "MIT",
   "type": "module",
