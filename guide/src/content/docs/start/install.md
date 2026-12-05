@@ -1,34 +1,26 @@
 ---
 title: Install bivy
-description: Put the bivy command on your computer, from Bivouac's source.
+description: Put the bivy command on your computer, from npm.
 sidebar:
   order: 1
 ---
 
-`bivy` runs on your computer, never on the server. It is not on npm yet: until it is, you build it from Bivouac's source, once, in a few minutes.
+`bivy` runs on your computer, never on the server. It is published on npm as `@bivouacjs/cli`.
 
 ## What you need
 
-- **Node.js 26 or later**: `node --version` shows it. npm only warns about an older one, and the build may then fail.
+- **Node.js 24 or later**: `node --version` shows it. npm only warns about an older one, and `bivy` may then fail.
 - **git**, with your name and address set: `git config --global user.name` and `git config --global user.email`.
 - **Docker**, installed and started: `bivy` runs some of its tools in containers.
 - **An SSH client**, the `ssh` command, as macOS and Linux have.
 
 ## Install
 
-Clone the source into a folder you keep, then build and link it:
-
 ```sh
-git clone https://github.com/chamboug/bivouac.git
-cd bivouac
-npm ci
-npm run build
-cd packages/bivy && npm link
+npm install -g @bivouacjs/cli
 ```
 
-`npm link` puts `bivy` in npm's global folder, pointing to this copy: keep the folder where it is. `bivy init` also reads the instance repository's template from it.
-
-Check it works:
+The command is called `bivy`. Check it works:
 
 ```text frame="terminal"
 $ bivy --help
@@ -39,24 +31,22 @@ Commands:
   …
 ```
 
+To try it without installing anything, `npx @bivouacjs/cli --help` runs the latest version once.
+
 ## Update
 
-From the `bivouac` folder:
-
 ```sh
-git pull
-npm ci
-npm run build
+npm install -g @bivouacjs/cli@latest
 ```
 
-The link stays: `bivy` now runs the new version.
+`npm ls -g @bivouacjs/cli` shows the version you have. Updating `bivy` changes nothing on your server: it keeps running as it is.
 
 ## If something goes wrong
 
 | What you see | What it means, and what to do |
 |---|---|
 | The shell says `bivy` is not found | npm's global folder is not on your `PATH`. `npm prefix -g` shows that folder: add its `bin` folder to your `PATH`, then open a new terminal. |
-| `npm link` is refused for lack of permission | npm's global folder belongs to another user. Reinstall Node.js with a version manager, as npm's documentation advises, rather than using `sudo`. |
+| `npm install -g` is refused for lack of permission | npm's global folder belongs to another user. Reinstall Node.js with a version manager, as npm's documentation advises, rather than using `sudo`. |
 
 ## See also
 
