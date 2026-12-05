@@ -52,6 +52,7 @@ jobs:
           prefix=$(mktemp -d)
           npm install --global --prefix "$prefix" --ignore-scripts ./packs/*.tgz
           "$prefix/bin/bivy" --help >/dev/null
+          [ "$("$prefix/bin/bivy" --version)" = "${GITHUB_REF_NAME#cli-v}" ]
           test -f "$prefix/lib/node_modules/@bivouacjs/cli/template/platform.yml"
           test -f "$prefix/lib/node_modules/@bivouacjs/cli/template/gitignore"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -27,8 +27,10 @@ import { checkoutProblems } from "./rebuild-real.js";
 import { SopsError, dockerSops } from "./sops.js";
 import { machineSshKey } from "./ssh-key.js";
 import { failed } from "./say.js";
+import { bivyVersion } from "./version.js";
 
 const USAGE = `Usage: bivy <command> [instance-dir]
+       bivy --version         print bivy's version
 
 Commands:
   validate [dir]              check an instance repo (manifests, keys, secrets, Butane, Caddyfile)
@@ -127,40 +129,52 @@ ${INIT_USAGE}
 [dir] defaults to the current directory.`;
 
 async function main(argv: string[]): Promise<number> {
+  if (argv[0] === "--version" || argv[0] === "-v") {
+    console.log(bivyVersion());
+    return 0;
+  }
   // init and configure parse their own flags (init-cli.ts).
   if (argv[0] === "init" || argv[0] === "configure") return initCli(argv);
   // What follows `--` belongs to the command run in a container, never to bivy.
   const { own, command: inner } = splitAtDoubleDash(argv);
-  const { positionals, values } = parseArgs({
-    args: own,
-    allowPositionals: true,
-    options: {
-      output: { type: "string", short: "o" },
-      ipv6: { type: "string" },
-      help: { type: "boolean", short: "h" },
-      test: { type: "boolean" },
-      keep: { type: "boolean" },
-      cleanup: { type: "boolean" },
-      plan: { type: "boolean" },
-      "without-fresh-backup": { type: "boolean" },
-      abandon: { type: "boolean" },
-      location: { type: "string" },
-      "server-type": { type: "string" },
-      "ssh-key": { type: "string" },
-      "age-key": { type: "string" },
-      "hetzner-token": { type: "string" },
-      "github-token": { type: "string" },
-      snapshot: { type: "string" },
-      before: { type: "string" },
-      only: { type: "string" },
-      yes: { type: "boolean" },
-      instance: { type: "string" },
-      json: { type: "boolean" },
-      list: { type: "boolean" },
-      "restore-test": { type: "boolean" },
-      "from-file": { type: "string" },
-    },
-  });
+  let parsed;
+  try {
+    parsed = parseArgs({
+      args: own,
+      allowPositionals: true,
+      options: {
+        output: { type: "string", short: "o" },
+        ipv6: { type: "string" },
+        help: { type: "boolean", short: "h" },
+        test: { type: "boolean" },
+        keep: { type: "boolean" },
+        cleanup: { type: "boolean" },
+        plan: { type: "boolean" },
+        "without-fresh-backup": { type: "boolean" },
+        abandon: { type: "boolean" },
+        location: { type: "string" },
+        "server-type": { type: "string" },
+        "ssh-key": { type: "string" },
+        "age-key": { type: "string" },
+        "hetzner-token": { type: "string" },
+        "github-token": { type: "string" },
+        snapshot: { type: "string" },
+        before: { type: "string" },
+        only: { type: "string" },
+        yes: { type: "boolean" },
+        instance: { type: "string" },
+        json: { type: "boolean" },
+        list: { type: "boolean" },
+        "restore-test": { type: "boolean" },
+        "from-file": { type: "string" },
+      },
+    });
+  } catch (error) {
+    // An unknown or misused flag: one line, as init does, not a stack trace.
+    console.error(failed((error as Error).message));
+    return 1;
+  }
+  const { positionals, values } = parsed;
   const [command, directory = "."] = positionals;
   if (values.help || !command) {
     printBanner();

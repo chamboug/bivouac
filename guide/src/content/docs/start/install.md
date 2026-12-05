@@ -39,7 +39,7 @@ To try it without installing anything, `npx @bivouacjs/cli --help` runs the late
 npm install -g @bivouacjs/cli@latest
 ```
 
-`npm ls -g @bivouacjs/cli` shows the version you have. Updating `bivy` changes nothing on your server: it keeps running as it is.
+`bivy --version` shows the version you have. Updating `bivy` changes nothing on your server: it keeps running as it is.
 
 ## If something goes wrong
 
