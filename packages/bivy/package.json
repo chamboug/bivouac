@@ -14,7 +14,7 @@
     "node": ">=24"
   },
   "bin": {
-    "bivy": "./dist/cli.js"
+    "bivy": "dist/cli.js"
   },
   "files": [
     "dist",

@@ -45,11 +45,12 @@ jobs:
       - run: npx vitest run packages/bivy packages/manifest
       - run: mkdir packs && npm pack -w packages/manifest -w packages/bivy --pack-destination packs
       # The packages as a newcomer gets them: installed alone, bivy answers
-      # and finds its template.
+      # and finds its template. Tarballs are named with `./`: without it npm
+      # reads `packs/x.tgz` as the GitHub repository `packs/x.tgz`.
       - name: Install the tarballs and run bivy
         run: |
           prefix=$(mktemp -d)
-          npm install --global --prefix "$prefix" --ignore-scripts packs/*.tgz
+          npm install --global --prefix "$prefix" --ignore-scripts ./packs/*.tgz
           "$prefix/bin/bivy" --help >/dev/null
           test -f "$prefix/lib/node_modules/@bivouacjs/cli/template/platform.yml"
           test -f "$prefix/lib/node_modules/@bivouacjs/cli/template/gitignore"
@@ -86,6 +87,6 @@ jobs:
             if npm view "@bivouacjs/$name@$version" version >/dev/null 2>&1; then
               echo "@bivouacjs/$name@$version is already published"
             else
-              npm publish "packs/bivouacjs-$name-$version.tgz" --access public
+              npm publish "./packs/bivouacjs-$name-$version.tgz" --access public
             fi
           done
