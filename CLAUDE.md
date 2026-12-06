@@ -116,7 +116,7 @@ Three groups, sorted with the owner on 21 Nov. 2026. Only the first is work to p
 
 ### To do
 
-- Nothing at the moment.
+- **A platform you never have to update** (D115, decided 6 Dec. 2026, not built): majors taken by the project, our own update workflows in place of Renovate, a Pocket ID copy before each new image, a verdict per app in `bivy rebuild --test`; design in `docs/proposals/self-updating-platform.md`, prompt in the instance repo. Then the guide's Maintenance and Why pages follow.
 
 ### When a need comes
 

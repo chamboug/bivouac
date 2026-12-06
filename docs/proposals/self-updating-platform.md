@@ -1,0 +1,95 @@
+# Proposal: a platform you never have to update
+
+Status: **decided by the owner on 6 Dec. 2026 as D115, not built.** This file is its design: what to build, why, and the code it rests on. The history of the versions is at the end.
+
+## Goal
+
+The maintenance promise (D44) is "zero config, maintenance that is rare, guided and never silent". This version pushes it as far as it reasonably goes: **everything updates by itself, by default, and the user hears from Bivouac only when something could not fix itself.** Security choices are proportionate: a measure is kept when it stops a threat that is likely and not already game over; otherwise the risk is written down and accepted.
+
+What stays with the user, irreducibly:
+
+| What | How often | Why it cannot go |
+|---|---|---|
+| Keep the age key, the backup password and the GitHub recovery codes | Once | They are what lets everything come back. |
+| Run `bivy rebuild --test` and read its verdict | Every three months, reminded | It needs the age key and a Hetzner token, which stay off GitHub (D35). |
+| Pay the server, the storage and the domain | Yearly | Outside Bivouac. |
+| Answer an alert, each giving the command to run | Rarely | Something could not fix itself. |
+| A Postgres major | Every few years | Needs a dump and restore of the whole cluster; no procedure yet. |
+
+Nothing to install beyond `bivy init`: no Renovate, no GitHub app.
+
+## What exists today (verified in the code, 6 Dec. 2026)
+
+- Base image versions are pinned in `packages/manifest/src/platform.ts` and baked into the reconciler image: one `v1.0.<n>` is one coherent set.
+- The server moves when `reconciler.image` in `platform.yml` changes; Renovate (Mend's app) writes it monthly and merges when Validate is green; `v1.1.0`/`v2.0.0` wait for the owner. In app repos, Renovate moves `layersCommit` (D81).
+- A new reconciler is on trial until its first pass that does not ask for a restart (`selfUpdater.confirm()`, `packages/reconciler/src/main.ts`); it goes back by itself only if a Caddy or Postgres it recreated is unhealthy (D61, D109). Pocket ID cannot go back: an older version refuses a database migrated by a newer one.
+- Template apps' health endpoint checks migrations and the database, not sign-in.
+- `validate.yml` in the instance is a read-only reusable workflow (`...validate-instance.yml@main`); `merge-deployments.yml` is a local copy (D86).
+- A private repo on GitHub Free cannot protect `main` (verified, D64, D95).
+- `propose.yml` runs only after a build started by a push (`workflow_run.event == 'push'`).
+- Whoever can push to the monorepo's `main` already decides what every server runs: CI publishes the reconciler from it, and Renovate adopts it.
+
+## The proposal
+
+### 1. Majors are the project's work
+
+A major of Pocket ID, Caddy or restic is adopted in the monorepo: read, adapted, tested on the miniature platform (which already signs in with a passkey into a template app through Caddy and OIDC), then released like any version, with a short note in the guide. The miniature platform's CI also checks that sign-in stays closed as configured (no email login code, D37; no open sign-up), so a renamed Pocket ID setting cannot silently reopen them. Instances take every release; no version number waits for a human. An instance can still hold a version with `bivy pin`, as an exception.
+
+**Never silent if the project goes quiet**: an alert when a base image is past its upstream end of life (a list kept in the monorepo, updated when a major is adopted), so a platform whose project stopped says so instead of ageing in silence.
+
+### 2. The instance follows releases through a workflow of our own (replaces Renovate there)
+
+`template/` ships a scheduled workflow, monthly and on demand, whose logic is a **reusable workflow in the monorepo** (so improving it needs no change in instances):
+
+- **job 1, read-only** (`contents: read`): finds the newest release in a release list the monorepo publishes (version and digest, written by CI), and validates the instance's configuration with both the running and the new version (the two-step rule learned on 21 Nov. 2026, D109). It outputs the digest.
+- **job 2, write** (`contents: write`): runs no fetched code; checks the digest's form (`sha256:` and 64 hex characters) and that it is in the release list, then commits `reconciler.image` and `status.image`.
+- a `concurrency` group, so two runs never race. It does not read the server: the status API is internal and holds app logs (D96), and a public endpoint would show the platform's version to anyone. A version the server refused stays refused there (`refused.env`), and the 45-day alert reports an update that is stuck.
+
+No workflow here ever uses the app deployment token (`BIVOUAC_DEPLOY`) or `secrets: inherit`.
+
+The server picks the commit up within a minute, as today.
+
+### 3. Apps follow layer releases the same way (replaces Renovate there)
+
+The app template ships the same pattern: job 1, read-only, moves `layersCommit` to the newest layers release in a scratch checkout and runs the app's tests; job 2 accepts only a 40-character commit that is in the layers release list, commits that one line and starts the build (`workflow_dispatch`, which GitHub always runs). `propose.yml` also accepts a build started by that dispatch from the same repo. A run whose tests fail commits nothing; `bivy rebuild --test` reports an app whose layers are behind (part 6).
+
+### 4. A deployment whose layers moved to a release merges by itself (revises D86)
+
+`merge-deployments.yml` (as a reusable workflow too) merges a deployment PR when the app's layers are unchanged **or** moved forward to a published layers release. Like D86 today, this rests on what the app's CI says: a convenience, not a barrier (accepted risk 3).
+
+### 5. Pocket ID: a copy before, and going back by itself only when Pocket ID never came up
+
+When a reconciler version changes the Pocket ID image:
+
+1. stop Pocket ID, dump its database on the old image with `restore-pocket-id`'s checks (D110), store it as a restic snapshot tagged `pre-upgrade`; a failed dump blocks the upgrade, with an alert;
+2. start the new image; keep the trial open until Pocket ID is healthy and serves its OIDC discovery, checked on the internal network;
+3. if it **never became healthy** within the start timeout (longer for an upgrade, as `restore-pocket-id` allows, so a slow migration is not mistaken for a failure): stop the new container; compare its users and passkeys with the `pre-upgrade` dump; if nothing was added, hold Pocket ID stopped (`pocketIdHeld`), load the dump, put the previous reconciler back, which starts the old Pocket ID and keeps refusing the new version (`refused.env`), and alert. If something was added, restore nothing by itself: the alert gives `bivy restore pocket-id --pre-upgrade`.
+
+Why this loses nothing: Caddy forwards to Pocket ID whether it is healthy or not (`packages/manifest/src/caddyfile.ts`), so a Pocket ID that listens without passing its health check could still serve a sign-in; the comparison catches that case and leaves it to a human. The dump takes the lock shared with the nightly backup. A reconciler that crashes on trial is rolled back by the host script (D61) and gets no automatic restore: the alert gives the command. `bivy rebuild` takes the version Git names; after a refusal, the alert also says to run `bivy pin` to the previous version, so a rebuild does not bring the refused one back. If it came up and something else fails later, nothing is restored by itself: an alert gives `bivy restore pocket-id --pre-upgrade`. The owner consents once, in this decision, to this one automatic restore (D89 otherwise asks each time).
+
+### 6. Checks after an update, and a quarterly verdict
+
+After every new version: each app's health endpoint, compared with before the update (an app already down, or deploying at the same time, is not blamed); a failure alerts, nothing is undone. Template apps' health endpoint also checks that sign-in is configured, through the layers.
+
+`bivy rebuild --test` runs the same checks on the throwaway server and prints a verdict per app, adding what runbook section 13 does by hand: layers behind the latest release, and high or critical `npm audit` advisories, listed for a human or Claude to judge.
+
+## Accepted risks, with how likely they are
+
+1. **We trust the Bivouac project without review.** Whoever controls the monorepo's `main` (its owner's GitHub account) decides what every server runs. *Already true today* through Renovate's auto-merge; reusable workflows (parts 2 to 4) add write access to instances, which that person could obtain anyway through a reconciler release. Likelihood: low (one account with two-factor authentication; also Mend's app, which auto-merges on the monorepo, and the CI's test jobs, whose `actions/*@v7` are not pinned by commit, unlike the publish jobs); impact: every instance.
+2. **A release breaks an app without breaking Pocket ID.** The checks of part 6 alert; the fix is a session. Likelihood: a few times over years; impact: one app down until fixed.
+3. **Someone who can push to an app repo deploys what they want.** Already true today when the layers are unchanged (D64, D86); part 4 adds the case where they claim a layers release. They are, by D92, people trusted with the server. Likelihood: low; impact: that app, and through it whatever the app can reach.
+4. **A monthly workflow stops running** (GitHub disables it, Actions outage). The 45-day alert on the reconciler's age reports it, late. Likelihood: low; impact: updates late.
+5. **An automatic Pocket ID restore goes wrong** (part 5.3). Bounded by its trigger (Pocket ID never healthy) and by the comparison with the dump (no user or passkey added). Likelihood: very low; impact: sign-in down until a session, with an alert.
+
+## Still to check before building
+
+- Whether a private personal repo can call a reusable workflow in a public repo of another account, and what `GITHUB_TOKEN` permissions the called workflow gets (from memory: the caller's, never more).
+- Whether scheduled workflows keep running in a private repo with no activity (docs only speak of public ones).
+- That `workflow_dispatch` from job 2 needs `actions: write`, and that `propose.yml` can tell such a dispatch from another trigger.
+
+## History
+
+- **First version**: replaced Renovate with our own workflows, auto-merged layer changes, restored Pocket ID's data on any failed check. Four reviewers (outsider, principles, security, reliability): partly aligned, partly aligned, two high security findings, "not now". Errors in it: `main` cannot be protected (verified), `validate.yml` was already reusable, runbook section 13 is a dependency audit, the 45-day alert does not cover a held major, the trial ends at the first pass.
+- **Second version**: dropped everything automatic that touched trust or data; kept majors in the project, a copy before, checks that alert, and the quarterly verdict.
+- **Third version** (this one), at the owner's request: back to automatic by default, judging each measure by how likely its threat is and whether it is already game over. Kept from the review: a write job that runs no fetched code; validation with both versions; never past a refused version; the automatic restore limited to a Pocket ID that never came up.
+- **Review of the third version** (one security reviewer asked to judge likelihood, 6 Dec. 2026): "acceptable with the listed fixes", all applied above: no read of the status API from GitHub; job 2 of part 3 checks its input; a CI check that sign-in stays closed; part 5 compares with the dump, holds Pocket ID before handing back, waits longer, shares the backup lock, and names the paths it does not cover.
