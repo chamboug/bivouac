@@ -40,7 +40,7 @@ A Bivouac platform is one server, a few repositories on GitHub, and a nightly co
 
 ## On your server
 
-**The front door** is the only way in from the web. Each app gets its own address, `https://<app>.apps.example.org`, and the front door fetches and renews its HTTPS certificate on its own. Apart from the web, the server only answers SSH, with keys, never a password.
+**The front door** is the only way in from the web. Each app gets its own address, `https://<app>.apps.example.org`, and the front door fetches and renews its HTTPS certificate on its own. A firewall at Hetzner, outside the server itself, lets in only the web and SSH, and SSH accepts keys, never a password. Being outside, it holds even if something on the server is set up wrong.
 
 **Your apps** run side by side, each in its own container. An app is an image built by GitHub; the server never builds anything.
 
