@@ -64,4 +64,4 @@ It is made for a small community of friends and family.
 
 ## Next
 
-[Install bivy](../install/), then follow [Your first platform](../first-platform/).
+See [what Bivouac provides](../overview/), on one picture. Then [install bivy](../install/) and follow [Your first platform](../first-platform/).

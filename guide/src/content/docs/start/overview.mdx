@@ -1,0 +1,67 @@
+---
+title: What Bivouac provides
+description: The parts of a Bivouac platform, on one picture, and what each one does for you.
+sidebar:
+  order: 0.5
+---
+
+import Diagram from "../../../components/Diagram.astro";
+
+A Bivouac platform is one server, a few repositories on GitHub, and a nightly copy kept somewhere else. This page shows how they fit together.
+
+<Diagram
+  label="People reach your apps through one front door, which handles HTTPS. Behind it, each app asks the sign-in service who the person is, and keeps its data in its own database in one shared Postgres. The platform reads your instance repository on GitHub and pulls the app images built there. Every night it sends an encrypted copy off the server, and anything wrong reaches your phone."
+  code={`flowchart LR
+  people["People<br/><small>phone, browser</small>"]
+  subgraph server["Your server"]
+    door["Front door<br/><small>HTTPS</small>"]:::accent
+    signin["Sign-in<br/><small>Pocket ID</small>"]
+    apps["Your apps"]
+    pg[("Postgres<br/><small>one database per app</small>")]
+    platform["The platform<br/><small>matches Git every minute</small>"]
+  end
+  subgraph github["GitHub"]
+    repo["Instance repo"]
+    images["App images"]
+  end
+  subgraph off["Off the server"]
+    backup["Nightly encrypted copy"]
+    alerts["Alerts on your phone"]
+  end
+  people --> door --> apps --> pg
+  door --> signin
+  apps -. asks who you are .-> signin
+  repo -. reads .-> platform
+  images -. pulls .-> platform
+  platform ----> backup
+  platform ----> alerts
+  classDef accent stroke-width:2px`}
+/>
+
+## On your server
+
+**The front door** is the only way in from the web. Each app gets its own address, `https://<app>.apps.example.org`, and the front door fetches and renews its HTTPS certificate on its own. Apart from the web, the server only answers SSH, with keys, never a password.
+
+**Your apps** run side by side, each in its own container. An app is an image built by GitHub; the server never builds anything.
+
+**Sign-in** is one account for every app, signed in with a passkey, at `https://auth.apps.example.org`. Each app chooses who gets in: the people you invite, which is the default; anyone; or accounts of its own.
+
+**Postgres** is one database server shared by every app. Each app has its own database and its own user, and cannot open the others'. An app that stores files keeps them in its own folders on the server, saved with its database.
+
+**The platform** is the program that keeps the server as your instance repository describes it. Every minute, it reads the repository and makes the changes: a new app, a new version, a new setting. On screen, `bivy` calls it the *reconciler*.
+
+## On GitHub
+
+**Your instance repository** holds everything that makes your platform yours: its settings, its apps, the SSH keys allowed in, and its secrets, encrypted. Nothing is set by hand on the server, so the server can be rebuilt from this repository and the backups. See [Your instance repository](../../reference/instance-repository/).
+
+**App images** are built by each app's own repository on GitHub. Publishing a new version opens a pull request in your instance repository; once it is merged, the platform pulls the new image.
+
+## Off the server
+
+**A nightly copy**, encrypted, leaves the server every night for storage elsewhere. The server can add copies but never delete them, even if someone breaks into it. Every week, a copy is restored to check it can be. See [`bivy backup`](../../commands/backup/) and [`bivy restore`](../../commands/restore/).
+
+**Alerts** reach your phone when something needs you: a backup that failed, an app that will not start, an update that went wrong. If the server goes silent, an outside service notices and warns you too.
+
+## Next
+
+[Install bivy](../install/), then follow [Your first platform](../first-platform/).

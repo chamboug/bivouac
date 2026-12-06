@@ -1,0 +1,88 @@
+---
+/*
+ * A Mermaid diagram in Bivouac's colours, drawn in the reader's browser.
+ * Mermaid comes from the guide's own dependencies, never from a CDN, and the
+ * diagram is drawn again when the reader switches between light and dark.
+ * `label` says in words what the picture shows: screen readers, and readers
+ * without JavaScript, get that sentence instead.
+ */
+interface Props {
+  code: string;
+  label: string;
+}
+const { code, label } = Astro.props;
+---
+
+<figure class="bivouac-diagram" role="img" aria-label={label} data-code={code}>
+  <p class="bivouac-diagram-fallback">{label}</p>
+</figure>
+
+<style>
+  .bivouac-diagram {
+    margin: 1.5rem 0;
+    padding: 1rem;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 8px;
+    overflow-x: auto;
+  }
+  /* Readable on a phone: the drawing keeps a minimum width and scrolls sideways. */
+  .bivouac-diagram :global(svg) {
+    display: block;
+    min-width: 36rem;
+    margin: 0 auto;
+  }
+  .bivouac-diagram-fallback {
+    margin: 0;
+    color: var(--sl-color-gray-3);
+  }
+</style>
+
+<script>
+  import mermaid from "mermaid";
+
+  // The brand's colours (docs/brand/README.md), as in src/styles/bivouac.css.
+  const colours = () =>
+    document.documentElement.dataset.theme === "light"
+      ? { box: "#ffffff", ink: "#1a221f", soft: "#5f6965", line: "#858c88", accent: "#a8400f", zone: "#f5f2eb" }
+      : { box: "#1a2220", ink: "#edf0ea", soft: "#8e9893", line: "#6b7672", accent: "#ee6a33", zone: "#111715" };
+
+  let drawn = 0;
+
+  async function drawAll() {
+    const c = colours();
+    mermaid.initialize({
+      startOnLoad: false,
+      theme: "base",
+      layout: "dagre",
+      fontFamily: "IBM Plex Sans, sans-serif",
+      flowchart: { padding: 12 },
+      themeVariables: {
+        fontSize: "14px",
+        primaryColor: c.box,
+        primaryTextColor: c.ink,
+        primaryBorderColor: c.line,
+        lineColor: c.soft,
+        clusterBkg: c.zone,
+        clusterBorder: c.line,
+        titleColor: c.soft,
+        edgeLabelBackground: c.zone,
+      },
+      themeCSS: `.accent > rect, .accent rect { stroke: ${c.accent} !important; stroke-width: 2px !important; }
+        small { color: ${c.soft}; font-size: 11.5px; }
+        .cluster-label { font-weight: 600; text-transform: uppercase; letter-spacing: .06em; font-size: 12px; }`,
+    });
+    for (const figure of document.querySelectorAll<HTMLElement>(".bivouac-diagram")) {
+      try {
+        const { svg } = await mermaid.render(`bivouac-diagram-${++drawn}`, figure.dataset.code ?? "");
+        figure.innerHTML = svg;
+        figure.querySelector("svg")?.setAttribute("aria-hidden", "true");
+      } catch (error) {
+        // The sentence in `label` stays on screen.
+        console.error("diagram", error);
+      }
+    }
+  }
+
+  drawAll();
+  new MutationObserver(drawAll).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+</script>
