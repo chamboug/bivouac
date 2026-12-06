@@ -13,7 +13,7 @@ A platform on the internet cannot run untouched for years: security fixes, new v
 |---|---|---|
 | The server's system updates itself, then restarts on the new version. If the new version does not start, it goes back to the previous one. | When an update is out, at 04:00 UTC | About a minute offline; sign-in comes back a minute or two later. |
 | A backup leaves the server: every database and every app's files, encrypted. | Every night, at 02:00 UTC | Nothing. |
-| A backup is restored, to check it can be. | Every week | Nothing. |
+| The backups are checked: a tenth of what is stored is read back, and the latest night's databases are loaded into a temporary database on the server, then counted. App files are not loaded; the quarterly `bivy rebuild --test` brings everything back. | Every week, on Sunday | Nothing. |
 | The platform's own parts (the front door, Postgres, sign-in, the backup tool) move to their new versions. If the front door or Postgres does not start, the platform goes back to the version before and sends you an alert. | Once a month, between the 1st and the 10th | About a minute of failed sign-ins. |
 | An app's shared building blocks (sign-in, database, health checks) move to their new versions in the app's repository. | When a new version is out | A pull request on your instance repository, to merge (see below). |
 
