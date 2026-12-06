@@ -50,3 +50,4 @@ Follow [Put an app online](../first-app/): from the idea to its first sign-in, t
 
 - When something needs you, an alert on your phone says so. Start with [`bivy status`](../../commands/status/).
 - Every three months, run [`bivy rebuild --test`](../../commands/rebuild/): it proves the platform can come back from its backups, without touching your real server. The platform reminds you when it is due.
+- What the platform keeps up to date by itself, and the few things left to you: [Maintenance](../maintenance/).
