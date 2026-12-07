@@ -167,6 +167,7 @@ Status: **current** unless marked. *Deferred*: recorded, not built. *Not built*:
 
 ### D10 — Auth modes
 - **Choice**: `oidc` (default), `forward` (Tinyauth), `public`, `local` (D97). `forward` is built when an app needs it (D44).
+- **Possibility** (the owner, 7 Dec. 2026, not decided): `forward` as every app's sign-in, so apps never talk to Pocket ID and a breaking change there is absorbed by the platform alone (D115, part 9). Needs D94's isolation first, a way for `/mcp` (D85), and rule 6.
 - **History**: first "all four in v1".
 
 ### D11 — Claude's SSH key

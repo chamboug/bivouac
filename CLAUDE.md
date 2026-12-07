@@ -122,7 +122,7 @@ Three groups, sorted with the owner on 21 Nov. 2026. Only the first is work to p
 
 Nothing to do until the trigger in bold.
 
-- **Before Tinyauth (`forward`)**: apps reach each other without Caddy; isolate them first (D94), then build `forward` (D10).
+- **Before Tinyauth (`forward`)**: apps reach each other without Caddy; isolate them first (D94), then build `forward` (D10). A possibility noted on 7 Dec. 2026: `forward` for every app, so apps never talk to Pocket ID (D115, part 9).
 - **Before the first app with a Postgres extension**: extensions must not be recreated as superuser in the app's own schema (D94).
 - **Before any app sends mail**: choose a send-only relay (D70); this is also the last prod condition.
 - **Before removing an app**: its database and volumes leave the nightly copies at once (the backup lists current manifests only), and older copies age out of retention in about six months; until archiving exists (D18), take a final copy by hand, with the owner's consent.
