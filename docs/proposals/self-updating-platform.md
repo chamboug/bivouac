@@ -15,7 +15,7 @@ What stays with the user, irreducibly:
 | Pay the server, the storage and the domain | Yearly | Outside Bivouac. |
 | Answer an alert, each giving the command to run | Rarely | Something could not fix itself. |
 
-Nothing to install beyond `bivy init`: no Renovate, no GitHub app.
+Nothing to install beyond `bivy init`: no Renovate, no GitHub app. `bivy init` asks for one more token, the one the server uses to ring the bell (part 2).
 
 ## What exists today (verified in the code, 6 Dec. 2026)
 
@@ -36,9 +36,15 @@ A major of Pocket ID, Caddy or restic is adopted in the monorepo: read, adapted,
 
 **Never silent if the project goes quiet**: an alert when a base image is past its upstream end of life (a list kept in the monorepo, updated when a major is adopted), so a platform whose project stopped says so instead of ageing in silence.
 
-### 2. The instance follows releases through a workflow of our own (replaces Renovate there)
+### 2. The server rings, a workflow of our own updates the instance (replaces Renovate there)
 
-`template/` ships a scheduled workflow, monthly and on demand, whose logic is a **reusable workflow in the monorepo** (so improving it needs no change in instances):
+**The server rings the bell.** Once a day, the reconciler reads the release list the monorepo publishes. When a release is newer than the version it runs, and is neither refused there (`refused.env`) nor held (`bivy pin`, part 8), it starts the update workflow of the instance repo (`workflow_dispatch`). It never writes to the repo: it only asks GitHub to run a workflow that is already there, and that workflow decides, validates and commits. Git stays what says what runs.
+
+- Its token is a fine-grained token on the instance repo alone, with **Actions: write** and nothing else, with no expiry, in SOPS; set by `bivy init` or `bivy configure updates`, checked with GitHub, like the image token (D113). Verified in GitHub's docs (7 Dec. 2026): `workflow_dispatch` needs Actions: write; `repository_dispatch` would need Contents: write, which is why it is not used; a fine-grained token may have no expiry, and GitHub removes a token unused for a year (this one is used daily).
+- A refused call (a revoked or deleted token, a disabled workflow) alerts at once, with the command to run.
+- Why the server and not a schedule on GitHub: GitHub disables scheduled workflows after 60 days without activity "in a public repository" and says nothing of private ones, while an instance can go months without a commit; a release reaches the server within a day instead of within a month; and the server knows what GitHub does not, a version it refused or a hold, so it does not ring for nothing.
+
+**The workflow updates.** `template/` ships the update workflow, started by the server or by hand, whose logic is a **reusable workflow in the monorepo** (so improving it needs no change in instances):
 
 - **job 1, read-only** (`contents: read`): finds the newest release in a release list the monorepo publishes (version and digest, written by CI), and validates the instance's configuration with both the running and the new version (the two-step rule learned on 21 Nov. 2026, D109). It outputs the digest.
 - **job 2, write** (`contents: write`): runs no fetched code; checks the digest's form (`sha256:` and 64 hex characters) and that it is in the release list, then commits `reconciler.image`, the one line that names a Bivouac version (part 8).
@@ -46,7 +52,7 @@ A major of Pocket ID, Caddy or restic is adopted in the monorepo: read, adapted,
 
 No workflow here ever uses the app deployment token (`BIVOUAC_DEPLOY`) or `secrets: inherit`.
 
-The server picks the commit up within a minute, as today.
+The server picks the commit up within a minute, as today. If the server is down, nothing rings, and nothing needs updating until it is back.
 
 ### 3. Apps follow layer releases the same way (replaces Renovate there)
 
@@ -99,14 +105,16 @@ There is no setting for one part's version, Postgres's included: a version is on
 1. **We trust the Bivouac project without review.** Whoever controls the monorepo's `main` (its owner's GitHub account) decides what every server runs. *Already true today* through Renovate's auto-merge; reusable workflows (parts 2 to 4) add write access to instances, which that person could obtain anyway through a reconciler release. Likelihood: low (one account with two-factor authentication; also Mend's app, which auto-merges on the monorepo, and the CI's test jobs, whose `actions/*@v7` are not pinned by commit, unlike the publish jobs); impact: every instance.
 2. **A release breaks an app without breaking Pocket ID.** The checks of part 6 alert; the fix is a session. Likelihood: a few times over years; impact: one app down until fixed.
 3. **Someone who can push to an app repo deploys what they want.** Already true today when the layers are unchanged (D64, D86); part 4 adds the case where they claim a layers release. They are, by D92, people trusted with the server. Likelihood: low; impact: that app, and through it whatever the app can reach.
-4. **A monthly workflow stops running** (GitHub disables it, Actions outage). The 45-day alert on the reconciler's age reports it, late. Likelihood: low; impact: updates late.
+4. **The update stops running** (an Actions outage, an app's monthly workflow disabled). The instance's case alerts at once when the server's call is refused, or else through the 45-day alert on the reconciler's age; an app's, through the quarterly verdict. Likelihood: low; impact: updates late.
 5. **A Postgres major has a defect found after the old volume is removed.** The fix is the nightly copy, by hand, losing what changed since. Bounded by the year's wait and the weekly restore test before removal. Likelihood: very low; impact: every app's data back to a night.
 6. **An automatic Pocket ID restore goes wrong** (part 5.3). Bounded by its trigger (Pocket ID never healthy) and by the comparison with the dump (no user or passkey added). Likelihood: very low; impact: sign-in down until a session, with an alert.
+7. **Someone who controls the server uses its token.** They can start the update workflow (harmless: it takes only a published release), cancel or disable it, or delete its run logs; a frozen instance is reported by the 45-day alert. They already hold far more: the server is game over. Likelihood: low; impact: updates stopped until the token is replaced.
 
 ## Still to check before building
 
 - Whether a private personal repo can call a reusable workflow in a public repo of another account, and what `GITHUB_TOKEN` permissions the called workflow gets (from memory: the caller's, never more).
-- Whether scheduled workflows keep running in a private repo with no activity (docs only speak of public ones).
+- Whether scheduled workflows keep running in a private repo with no activity (docs only speak of public ones): it no longer matters for the instance, rung by the server; it still matters for apps (part 3), whose repos are often dormant (D81). If they are disabled, the choices are the server's token on the app repos too (one more repo to add per new app) or the quarterly verdict alone.
+- That a fine-grained token's `workflow_dispatch` call starts a workflow on the default branch, and that the run's `GITHUB_TOKEN` keeps the permissions the workflow file sets, not the caller's token's.
 - That `workflow_dispatch` from job 2 needs `actions: write`, and that `propose.yml` can tell such a dispatch from another trigger.
 - Postgres: its support window (from memory: a major a year, five years of fixes), that `pg_dump` of an older major loads into a newer one, and whether a PostGIS minor (3.7 to 3.8) needs `ALTER EXTENSION ... UPDATE` in each database.
 
@@ -116,4 +124,4 @@ There is no setting for one part's version, Postgres's included: a version is on
 - **Second version**: dropped everything automatic that touched trust or data; kept majors in the project, a copy before, checks that alert, and the quarterly verdict.
 - **Third version** (this one), at the owner's request: back to automatic by default, judging each measure by how likely its threat is and whether it is already game over. Kept from the review: a write job that runs no fetched code; validation with both versions; never past a refused version; the automatic restore limited to a Pocket ID that never came up.
 - **Review of the third version** (one security reviewer asked to judge likelihood, 6 Dec. 2026): "acceptable with the listed fixes", all applied above: no read of the status API from GitHub; job 2 of part 3 checks its input; a CI check that sign-in stays closed; part 5 compares with the dump, holds Pocket ID before handing back, waits longer, shares the backup lock, and names the paths it does not cover.
-- **Added on 7 Dec. 2026**, with the owner: the status page's image pinned inside the reconciler, so a version is one line (part 8). Postgres majors leave the user's list and are converted by the reconciler, a year after their release (part 7); `bivy pin` holds the whole of Bivouac and the monthly workflow respects it (part 8), since a pin today is overwritten by the next monthly update. Not reviewed yet.
+- **Added on 7 Dec. 2026**, with the owner: the server rings the instance's update workflow once a day instead of a monthly schedule on GitHub (part 2, accepted risk 7). The status page's image pinned inside the reconciler, so a version is one line (part 8). Postgres majors leave the user's list and are converted by the reconciler, a year after their release (part 7); `bivy pin` holds the whole of Bivouac and the monthly workflow respects it (part 8), since a pin today is overwritten by the next monthly update. Not reviewed yet.
