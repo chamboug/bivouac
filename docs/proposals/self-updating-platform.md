@@ -41,7 +41,7 @@ A major of Pocket ID, Caddy or restic is adopted in the monorepo: read, adapted,
 `template/` ships a scheduled workflow, monthly and on demand, whose logic is a **reusable workflow in the monorepo** (so improving it needs no change in instances):
 
 - **job 1, read-only** (`contents: read`): finds the newest release in a release list the monorepo publishes (version and digest, written by CI), and validates the instance's configuration with both the running and the new version (the two-step rule learned on 21 Nov. 2026, D109). It outputs the digest.
-- **job 2, write** (`contents: write`): runs no fetched code; checks the digest's form (`sha256:` and 64 hex characters) and that it is in the release list, then commits `reconciler.image` and `status.image`.
+- **job 2, write** (`contents: write`): runs no fetched code; checks the digest's form (`sha256:` and 64 hex characters) and that it is in the release list, then commits `reconciler.image`, the one line that names a Bivouac version (part 8).
 - a `concurrency` group, so two runs never race. It does not read the server: the status API is internal and holds app logs (D96), and a public endpoint would show the platform's version to anyone. A version the server refused stays refused there (`refused.env`), and the 45-day alert reports an update that is stuck.
 
 No workflow here ever uses the app deployment token (`BIVOUAC_DEPLOY`) or `secrets: inherit`.
@@ -88,11 +88,11 @@ Dump and load rather than an in-place upgrade (`pg_upgrade`): bases are small, i
 
 ### 8. `bivy pin` holds the whole of Bivouac (revises D106)
 
-`bivy pin <version>` writes one Bivouac version, reconciler and status page together, **and marks it held** in `platform.yml`. The monthly workflow of part 2 sees the mark and changes nothing; `bivy pin latest` removes the mark and writes the newest release. A held instance is never silent: the 45-day alert says it is held, and on which version. A commit still works in place of a version, for whoever works on the monorepo.
+`bivy pin <version>` writes one Bivouac version **and marks it held** in `platform.yml`. The monthly workflow of part 2 sees the mark and changes nothing; `bivy pin latest` removes the mark and writes the newest release. A held instance is never silent: the 45-day alert says it is held, and on which version. A commit still works in place of a version, for whoever works on the monorepo.
 
 There is no setting for one part's version, Postgres's included: a version is one set, tested as such; a part on its own would make every release work with several Postgres majors, and the miniature platform test them all. Someone whose app breaks on a new release holds the whole version while the app is fixed, which also holds the fixes of the other parts, on purpose: it is a stopgap, not a state.
 
-Open: whether the status page's image is pinned inside the reconciler, so `platform.yml` names one version on one line; it needs CI to build the status page before the reconciler.
+**One version, one line.** The status page's image is pinned inside the reconciler, by digest, like the base images: CI publishes the status page first, then builds the reconciler with that digest. `platform.yml` keeps `status.groups` but loses `status.image`, so the reconciler, the status page and the base images are always the set that was tested together. Today the two images are published side by side and written on two lines, which a hand edit or a half-applied update can split.
 
 ## Accepted risks, with how likely they are
 
@@ -116,4 +116,4 @@ Open: whether the status page's image is pinned inside the reconciler, so `platf
 - **Second version**: dropped everything automatic that touched trust or data; kept majors in the project, a copy before, checks that alert, and the quarterly verdict.
 - **Third version** (this one), at the owner's request: back to automatic by default, judging each measure by how likely its threat is and whether it is already game over. Kept from the review: a write job that runs no fetched code; validation with both versions; never past a refused version; the automatic restore limited to a Pocket ID that never came up.
 - **Review of the third version** (one security reviewer asked to judge likelihood, 6 Dec. 2026): "acceptable with the listed fixes", all applied above: no read of the status API from GitHub; job 2 of part 3 checks its input; a CI check that sign-in stays closed; part 5 compares with the dump, holds Pocket ID before handing back, waits longer, shares the backup lock, and names the paths it does not cover.
-- **Added on 7 Dec. 2026**, with the owner: Postgres majors leave the user's list and are converted by the reconciler, a year after their release (part 7); `bivy pin` holds the whole of Bivouac and the monthly workflow respects it (part 8), since a pin today is overwritten by the next monthly update. Not reviewed yet.
+- **Added on 7 Dec. 2026**, with the owner: the status page's image pinned inside the reconciler, so a version is one line (part 8). Postgres majors leave the user's list and are converted by the reconciler, a year after their release (part 7); `bivy pin` holds the whole of Bivouac and the monthly workflow respects it (part 8), since a pin today is overwritten by the next monthly update. Not reviewed yet.
