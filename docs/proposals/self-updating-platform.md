@@ -14,7 +14,6 @@ What stays with the user, irreducibly:
 | Run `bivy rebuild --test` and read its verdict | Every three months, reminded | It needs the age key and a Hetzner token, which stay off GitHub (D35). |
 | Pay the server, the storage and the domain | Yearly | Outside Bivouac. |
 | Answer an alert, each giving the command to run | Rarely | Something could not fix itself. |
-| A Postgres major | Every few years | Needs a dump and restore of the whole cluster; no procedure yet. |
 
 Nothing to install beyond `bivy init`: no Renovate, no GitHub app.
 
@@ -33,7 +32,7 @@ Nothing to install beyond `bivy init`: no Renovate, no GitHub app.
 
 ### 1. Majors are the project's work
 
-A major of Pocket ID, Caddy or restic is adopted in the monorepo: read, adapted, tested on the miniature platform (which already signs in with a passkey into a template app through Caddy and OIDC), then released like any version, with a short note in the guide. The miniature platform's CI also checks that sign-in stays closed as configured (no email login code, D37; no open sign-up), so a renamed Pocket ID setting cannot silently reopen them. Instances take every release; no version number waits for a human. An instance can still hold a version with `bivy pin`, as an exception.
+A major of Pocket ID, Caddy or restic is adopted in the monorepo: read, adapted, tested on the miniature platform (which already signs in with a passkey into a template app through Caddy and OIDC), then released like any version, with a short note in the guide. A Postgres major too: it is adopted about a year after its release and converted by the reconciler (part 7). The miniature platform's CI also checks that sign-in stays closed as configured (no email login code, D37; no open sign-up), so a renamed Pocket ID setting cannot silently reopen them. Instances take every release; no version number waits for a human. An instance can still hold a whole version with `bivy pin`, as an exception (part 8).
 
 **Never silent if the project goes quiet**: an alert when a base image is past its upstream end of life (a list kept in the monorepo, updated when a major is adopted), so a platform whose project stopped says so instead of ageing in silence.
 
@@ -73,19 +72,43 @@ After every new version: each app's health endpoint, compared with before the up
 
 `bivy rebuild --test` runs the same checks on the throwaway server and prints a verdict per app, adding what runbook section 13 does by hand: layers behind the latest release, and high or critical `npm audit` advisories, listed for a human or Claude to judge.
 
+### 7. A Postgres major is converted by the reconciler
+
+A Postgres major is adopted by the project **about a year after its upstream release**: by then its early defects are fixed (a defect that silently damages data is what tests on the miniature platform cannot catch), and the image with PostGIS has followed. Other parts' majors are adopted as soon as the project has adapted and tested them: a defect there breaks a service, not data. One year, rather than waiting for the end of support (five years), because small, frequent steps beat big jumps (D44), and because a conversion run every year or two proves the mechanism works instead of finding it broken after five.
+
+When a reconciler version changes Postgres's major:
+
+1. it checks there is room on the disk for a second copy of the data; if not, it changes nothing and alerts;
+2. it runs at night, after the nightly backup, under the lock shared with the backup; apps and Pocket ID are stopped for the few minutes it takes;
+3. it dumps every database with the old image, initialises a **new** data volume with the new image, and loads the dump into it. The old volume is not touched: going back is pointing Postgres at it again;
+4. if the new Postgres does not become healthy, or the load fails, it goes back to the old volume and the previous reconciler, refuses the new version (`refused.env`) and alerts. Nothing written in between is lost: apps were stopped;
+5. once the weekly restore test has passed on the new version, the old volume is removed.
+
+Dump and load rather than an in-place upgrade (`pg_upgrade`): bases are small, it needs one image at a time, and it leaves the old data untouched. Extensions (PostGIS) are checked when the project adopts the major, not on the server.
+
+### 8. `bivy pin` holds the whole of Bivouac (revises D106)
+
+`bivy pin <version>` writes one Bivouac version, reconciler and status page together, **and marks it held** in `platform.yml`. The monthly workflow of part 2 sees the mark and changes nothing; `bivy pin latest` removes the mark and writes the newest release. A held instance is never silent: the 45-day alert says it is held, and on which version. A commit still works in place of a version, for whoever works on the monorepo.
+
+There is no setting for one part's version, Postgres's included: a version is one set, tested as such; a part on its own would make every release work with several Postgres majors, and the miniature platform test them all. Someone whose app breaks on a new release holds the whole version while the app is fixed, which also holds the fixes of the other parts, on purpose: it is a stopgap, not a state.
+
+Open: whether the status page's image is pinned inside the reconciler, so `platform.yml` names one version on one line; it needs CI to build the status page before the reconciler.
+
 ## Accepted risks, with how likely they are
 
 1. **We trust the Bivouac project without review.** Whoever controls the monorepo's `main` (its owner's GitHub account) decides what every server runs. *Already true today* through Renovate's auto-merge; reusable workflows (parts 2 to 4) add write access to instances, which that person could obtain anyway through a reconciler release. Likelihood: low (one account with two-factor authentication; also Mend's app, which auto-merges on the monorepo, and the CI's test jobs, whose `actions/*@v7` are not pinned by commit, unlike the publish jobs); impact: every instance.
 2. **A release breaks an app without breaking Pocket ID.** The checks of part 6 alert; the fix is a session. Likelihood: a few times over years; impact: one app down until fixed.
 3. **Someone who can push to an app repo deploys what they want.** Already true today when the layers are unchanged (D64, D86); part 4 adds the case where they claim a layers release. They are, by D92, people trusted with the server. Likelihood: low; impact: that app, and through it whatever the app can reach.
 4. **A monthly workflow stops running** (GitHub disables it, Actions outage). The 45-day alert on the reconciler's age reports it, late. Likelihood: low; impact: updates late.
-5. **An automatic Pocket ID restore goes wrong** (part 5.3). Bounded by its trigger (Pocket ID never healthy) and by the comparison with the dump (no user or passkey added). Likelihood: very low; impact: sign-in down until a session, with an alert.
+5. **A Postgres major has a defect found after the old volume is removed.** The fix is the nightly copy, by hand, losing what changed since. Bounded by the year's wait and the weekly restore test before removal. Likelihood: very low; impact: every app's data back to a night.
+6. **An automatic Pocket ID restore goes wrong** (part 5.3). Bounded by its trigger (Pocket ID never healthy) and by the comparison with the dump (no user or passkey added). Likelihood: very low; impact: sign-in down until a session, with an alert.
 
 ## Still to check before building
 
 - Whether a private personal repo can call a reusable workflow in a public repo of another account, and what `GITHUB_TOKEN` permissions the called workflow gets (from memory: the caller's, never more).
 - Whether scheduled workflows keep running in a private repo with no activity (docs only speak of public ones).
 - That `workflow_dispatch` from job 2 needs `actions: write`, and that `propose.yml` can tell such a dispatch from another trigger.
+- Postgres: its support window (from memory: a major a year, five years of fixes), that `pg_dump` of an older major loads into a newer one, and whether a PostGIS minor (3.7 to 3.8) needs `ALTER EXTENSION ... UPDATE` in each database.
 
 ## History
 
@@ -93,3 +116,4 @@ After every new version: each app's health endpoint, compared with before the up
 - **Second version**: dropped everything automatic that touched trust or data; kept majors in the project, a copy before, checks that alert, and the quarterly verdict.
 - **Third version** (this one), at the owner's request: back to automatic by default, judging each measure by how likely its threat is and whether it is already game over. Kept from the review: a write job that runs no fetched code; validation with both versions; never past a refused version; the automatic restore limited to a Pocket ID that never came up.
 - **Review of the third version** (one security reviewer asked to judge likelihood, 6 Dec. 2026): "acceptable with the listed fixes", all applied above: no read of the status API from GitHub; job 2 of part 3 checks its input; a CI check that sign-in stays closed; part 5 compares with the dump, holds Pocket ID before handing back, waits longer, shares the backup lock, and names the paths it does not cover.
+- **Added on 7 Dec. 2026**, with the owner: Postgres majors leave the user's list and are converted by the reconciler, a year after their release (part 7); `bivy pin` holds the whole of Bivouac and the monthly workflow respects it (part 8), since a pin today is overwritten by the next monthly update. Not reviewed yet.
