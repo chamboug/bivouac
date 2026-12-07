@@ -54,13 +54,18 @@ No workflow here ever uses the app deployment token (`BIVOUAC_DEPLOY`) or `secre
 
 The server picks the commit up within a minute, as today. If the server is down, nothing rings, and nothing needs updating until it is back.
 
-### 3. Apps follow layer releases the same way (replaces Renovate there)
+### 3. Apps follow layer releases by themselves (replaces Renovate there)
 
-The app template ships the same pattern: job 1, read-only, moves `layersCommit` to the newest layers release in a scratch checkout and runs the app's tests; job 2 accepts only a 40-character commit that is in the layers release list, commits that one line and starts the build (`workflow_dispatch`, which GitHub always runs). `propose.yml` also accepts a build started by that dispatch from the same repo. A run whose tests fail commits nothing; `bivy rebuild --test` reports an app whose layers are behind (part 6).
+The layers are npm packages under `@bivouacjs` (D116). The app template ships a monthly workflow, scheduled on GitHub, its logic a reusable workflow in the monorepo like part 2's:
+
+- **job 1, read-only**: in a scratch checkout, moves each layer package to its newest version **within the same major**, and runs the app's tests;
+- **job 2, write**: runs no fetched code; accepts only versions published under `@bivouacjs` with a provenance statement naming the monorepo's publish workflow, writes them in `package.json` and the lockfile without running install scripts, commits, and starts the build (`workflow_dispatch`, which GitHub always runs). `propose.yml` also accepts a build started by that dispatch from the same repo.
+
+A run whose tests fail commits nothing. A new major of a layer is never taken by itself: a major means the app's own code must change, which is a session. Both cases, and an app whose layers are behind, show in `bivy rebuild --test`'s verdict (part 6). The lockfile also moves the layers' own dependencies, which the app's tests check like any other change.
 
 ### 4. A deployment whose layers moved to a release merges by itself (revises D86)
 
-`merge-deployments.yml` (as a reusable workflow too) merges a deployment PR when the app's layers are unchanged **or** moved forward to a published layers release. Like D86 today, this rests on what the app's CI says: a convenience, not a barrier (accepted risk 3).
+`merge-deployments.yml` (as a reusable workflow too) merges a deployment PR when the app's layers are unchanged **or** moved forward, within their major, to versions published under `@bivouacjs` from the monorepo (checked by their provenance). Like D86 today, this rests on what the app's CI says: a convenience, not a barrier (accepted risk 3).
 
 ### 5. Pocket ID: a copy before, and going back by itself only when Pocket ID never came up
 
@@ -100,6 +105,22 @@ There is no setting for one part's version, Postgres's included: a version is on
 
 **One version, one line.** The status page's image is pinned inside the reconciler, by digest, like the base images: CI publishes the status page first, then builds the reconciler with that digest. `platform.yml` keeps `status.groups` but loses `status.image`, so the reconciler, the status page and the base images are always the set that was tested together. Today the two images are published side by side and written on two lines, which a hand edit or a half-applied update can split.
 
+### 9. A numbered contract between the platform and the apps
+
+What an app relies on from the platform is a contract with a number. **Contract 1** is what exists today: the port and the health endpoint, the variables the platform provides (`DATABASE_URL`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `MCP_RESOURCE`, `SESSION_SECRET`), the claims of a Pocket ID sign-in the `oidc` layer reads (`sub`, `name`, `email`, `groups`), and additive migrations at startup (D19, D21).
+
+**Why**: the miniature platform tests sign-in with the newest layers, while each app runs the layers of its last build, sometimes months old, and the server takes a release within a day when apps move once a month. A change of what apps see would break old apps without any test seeing it.
+
+**The rule**: a change upstream (a Pocket ID major renaming a claim, say) is absorbed by the platform first, by configuring the part so apps see the same thing. Only when that is impossible does the contract change, and then by addition, like a migration:
+
+1. a Bivouac release speaks contracts 1 and 2 for a transition;
+2. the layer packages move to contract 2 inside the layer, so the app's code does not change: a minor version of the package, which apps take by themselves (part 3);
+3. a later release drops contract 1.
+
+**Who says what**: each layer package declares in its `package.json` the contracts it speaks (for example `"bivouac": { "contract": "1 || 2" }`); the app's build reads the installed layers and writes the contracts the app speaks as a label on its image, so nobody keeps it by hand. An image without the label speaks contract 1 (an app outside the template, D23, adds the label by hand when it moves). The release list (part 2) gives, for each release, the contracts it speaks.
+
+**Where it is checked**: the server, before ringing the bell (part 2), compares the new release's contracts with the labels of the app images it runs. If an app speaks none of them, it does not ring and alerts, naming the app: the instance stays on its version until the app's layers move. The reconciler checks the same when it starts, for a version written by hand (`bivy pin`): it refuses the version (`refused.env`), with an alert. An app deployed with no contract the running platform speaks is not started, with an alert. So each instance drops an old contract only once all its own apps have left it.
+
 ## Accepted risks, with how likely they are
 
 1. **We trust the Bivouac project without review.** Whoever controls the monorepo's `main` (its owner's GitHub account) decides what every server runs. *Already true today* through Renovate's auto-merge; reusable workflows (parts 2 to 4) add write access to instances, which that person could obtain anyway through a reconciler release. Likelihood: low (one account with two-factor authentication; also Mend's app, which auto-merges on the monorepo, and the CI's test jobs, whose `actions/*@v7` are not pinned by commit, unlike the publish jobs); impact: every instance.
@@ -114,6 +135,7 @@ There is no setting for one part's version, Postgres's included: a version is on
 
 - Whether a private personal repo can call a reusable workflow in a public repo of another account, and what `GITHUB_TOKEN` permissions the called workflow gets (from memory: the caller's, never more).
 - Whether scheduled workflows keep running in a private repo with no activity (docs only speak of public ones): it no longer matters for the instance, rung by the server; it still matters for apps (part 3), whose repos are often dormant (D81). If they are disabled, the choices are the server's token on the app repos too (one more repo to add per new app) or the quarterly verdict alone.
+- That `npm install --ignore-scripts --package-lock-only` updates the lockfile without running any package's code, and how job 2 checks a provenance statement (`npm audit signatures`, from memory).
 - That a fine-grained token's `workflow_dispatch` call starts a workflow on the default branch, and that the run's `GITHUB_TOKEN` keeps the permissions the workflow file sets, not the caller's token's.
 - That `workflow_dispatch` from job 2 needs `actions: write`, and that `propose.yml` can tell such a dispatch from another trigger.
 - Postgres: its support window (from memory: a major a year, five years of fixes), that `pg_dump` of an older major loads into a newer one, and whether a PostGIS minor (3.7 to 3.8) needs `ALTER EXTENSION ... UPDATE` in each database.
@@ -124,4 +146,4 @@ There is no setting for one part's version, Postgres's included: a version is on
 - **Second version**: dropped everything automatic that touched trust or data; kept majors in the project, a copy before, checks that alert, and the quarterly verdict.
 - **Third version** (this one), at the owner's request: back to automatic by default, judging each measure by how likely its threat is and whether it is already game over. Kept from the review: a write job that runs no fetched code; validation with both versions; never past a refused version; the automatic restore limited to a Pocket ID that never came up.
 - **Review of the third version** (one security reviewer asked to judge likelihood, 6 Dec. 2026): "acceptable with the listed fixes", all applied above: no read of the status API from GitHub; job 2 of part 3 checks its input; a CI check that sign-in stays closed; part 5 compares with the dump, holds Pocket ID before handing back, waits longer, shares the backup lock, and names the paths it does not cover.
-- **Added on 7 Dec. 2026**, with the owner: the server rings the instance's update workflow once a day instead of a monthly schedule on GitHub (part 2, accepted risk 7). The status page's image pinned inside the reconciler, so a version is one line (part 8). Postgres majors leave the user's list and are converted by the reconciler, a year after their release (part 7); `bivy pin` holds the whole of Bivouac and the monthly workflow respects it (part 8), since a pin today is overwritten by the next monthly update. Not reviewed yet.
+- **Added on 7 Dec. 2026**, with the owner: a numbered contract between the platform and the apps, declared by the layer packages (part 9), and the layers as npm packages (D116, parts 3 and 4). The server rings the instance's update workflow once a day instead of a monthly schedule on GitHub (part 2, accepted risk 7). The status page's image pinned inside the reconciler, so a version is one line (part 8). Postgres majors leave the user's list and are converted by the reconciler, a year after their release (part 7); `bivy pin` holds the whole of Bivouac and the monthly workflow respects it (part 8), since a pin today is overwritten by the next monthly update. Not reviewed yet.
