@@ -116,7 +116,7 @@ Three groups, sorted with the owner on 21 Nov. 2026. Only the first is work to p
 
 ### To do
 
-- **A platform you never have to update** (D115, decided 6 Dec. 2026, not built): majors taken by the project, our own update workflows in place of Renovate, a Pocket ID copy before each new image, a verdict per app in `bivy rebuild --test`, the server ringing the update workflow daily, a numbered contract between the platform and the apps; with it, the shared layers as npm packages under `@bivouacjs` (D116, decided 7 Dec. 2026, replacing D80's commits), carrying the storage module, the libraries and the test tools too, with Pocket ID invisible to apps and Postgres assumed (D116, 18 Dec. 2026); design in `docs/proposals/self-updating-platform.md`, prompt in the instance repo. Then the guide's Maintenance and Why pages follow.
+- **A platform you never have to update** (D115, decided 6 Dec. 2026, not built): majors taken by the project, our own update workflows in place of Renovate, a Pocket ID copy before each new image, a verdict per app in `bivy rebuild --test`, the server ringing the instance's update workflow daily and the apps' monthly, a numbered contract between the platform and the apps; with it, the shared layers as npm packages under `@bivouacjs` (D116, decided 7 Dec. 2026, replacing D80's commits), carrying the storage module, the libraries and the test tools too, with Pocket ID invisible to apps and Postgres assumed (D116, 18 Dec. 2026); design in `docs/proposals/self-updating-platform.md`, prompt in the instance repo. Then the guide's Maintenance and Why pages follow.
 
 ### When a need comes
 
