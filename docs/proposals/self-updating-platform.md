@@ -137,20 +137,22 @@ What an app relies on from the platform is a contract with a number. **Contract 
 
 ### 10. The apps that already run keep working, with all their data
 
-A condition on everything above, set by the owner on 18 Dec. 2026: no part goes live if an app already running would stop working or lose data. There are three kinds today: Nuxt apps on both layers (`platform` and `oidc`), a Nuxt app on `platform` alone with its own accounts (`local`, D97), and an app outside the template, with no layer at all.
+A condition on everything above, set by the owner on 18 Dec. 2026: every app already running must be able to move to the new version with all its data. Its data may be converted on the way, by Claude, in a session; what is not acceptable is an app with no way across, or data lost. There are three kinds today: Nuxt apps on both layers (`platform` and `oidc`), a Nuxt app on `platform` alone with its own accounts (`local`, D97), and an app outside the template, with no layer at all.
 
 **Nothing forces an app to move.** An app still on layers by commit (D80), or with no layer, speaks contract 1 (part 9) and keeps running as it is; it is only not updated by itself. Contract 1 is dropped from a platform only once none of its apps needs it. The packages can be taken one by one, so a `local` app takes the database and files without the sign-in. The libraries an app brings itself, Better Auth among them, stay its own.
 
-**What the packages must never change**, because an app's data hangs on it:
+**What an update taken by itself must never change**, because an app's data hangs on it (the first move to the packages keeps it too wherever it can, since a move that converts nothing is the safest):
 
-- the tables: a package holds no table and no migration of an app's, and keeps the place where Drizzle records the migrations already applied. If that record were lost, the migrations would run again on a full database. A Drizzle major that changes its format is converted and tested on a copy first;
+- the tables: a package holds no table and no migration of an app's, and keeps the place where Drizzle records the migrations already applied. If that record were lost, the migrations would run again on a full database;
 - the files: same volumes, same mount path (`/app/uploads`), same keys. The storage module moves into its package unchanged;
 - the people: `sub` stays the one Pocket ID gave, and a `local` app's accounts stay in its own database;
 - the secrets derived for an app (D14), so its database password and session key do not move. At worst, people sign in again.
 
+**When one of these has to change, it is a conversion**: written as a script kept in Git, never typed by hand on the server; a major of the package, so no app takes it by itself; run by Claude in a session, with the owner's consent (D89). A Drizzle major that changes its record of migrations is the likely example.
+
 **What each step must prove, before production:**
 
-1. each existing app moves to the packages in its own PR, one at a time, after a successful `bivy backup`, first tried on a copy of its data: it starts, no migration runs again, every table has the same number of rows, every file is there. Going back is the previous image, possible as long as the move itself changes no data, which is the rule;
+1. each existing app moves to the packages in its own PR, one at a time, after a successful `bivy backup`, first tried on a copy of its data: it starts, no migration runs again, every table has the same number of rows, every file is there (a conversion says beforehand which differences are expected). Going back is the previous image if no data was converted; otherwise the previous image and the backup, so the app stays closed to its users until the checks pass;
 2. a Postgres conversion (part 7) compares every database before and after the load (tables, rows per table, sequences) **before any app restarts**; a difference counts as a failure, and the old volume takes over again;
 3. `bivy rebuild --test` runs the new version with the real copies of every app before the first Postgres conversion, and before contract 1 is ever dropped.
 
