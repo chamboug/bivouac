@@ -409,7 +409,7 @@ ssh "${O[@]}" core@<ipv4> '<command>'
    image.
 
    **Moving to a new version**: once CI on the monorepo's `main` is green for
-   the commit (it publishes `sha-<commit>` and `v1.0.<n>`), run `bivy pin
+   the commit (it publishes `sha-<commit>`; a release adds `v1.0.<n>`, section 24), run `bivy pin
    reconciler <commit>` in the instance repo (D106). It finds the digest of
    the index on GHCR and the release tag with the same digest, writes
    `ghcr.io/<owner>/bivouac-reconciler:v1.0.<n>@sha256:<digest>` in
@@ -425,8 +425,8 @@ ssh "${O[@]}" core@<ipv4> '<command>'
    and alerts until `platform.yml` names another version (`refused.env`).
    A version whose first pass leaves a Caddy or Postgres it recreated
    unhealthy goes back the same way by itself, with the reason in
-   `refused.env` (D109). Not for Pocket ID: an older one refuses the
-   database a newer one migrated.
+   `refused.env` (D109). A new Pocket ID too, with the copy of its database
+   taken just before (D115, section 22).
    **By hand** (never delete `image.env`: the unit's own version can be
    months old): `sudo sh -c 'umask 077; echo BIVOUAC_RECONCILER_IMAGE=<image>
    > /var/lib/bivouac/reconciler/image.env; rm -f
@@ -715,6 +715,8 @@ the owner's choice (D73, 16 November 2026).
 ## 13. App check, at each `bivy rebuild --test` (every 3 months)
 
 Done by Claude in the session of the quarterly reminder (D44, D81). Apps are left alone between two checks: a finished app that stays on its versions is normal. Read only; a fix is proposed to the owner afterwards.
+
+`bivy rebuild --test` now prints steps 1 to 3 as a verdict per app (D115); what is left to a person is step 4 for each app marked `!`. By hand, if an app's code "was not looked at":
 
 1. List the apps from `apps/*.yml` in the instance repo, and clone each app repo over SSH (the `gh` token only covers the two Bivouac repos).
 2. In each app, compare `layersCommit` in `nuxt.config.ts` with the latest `app-layers-v*` tag. An app behind means Renovate is not reaching it, or its PR is stuck on red tests: find out why.
@@ -1235,9 +1237,10 @@ Record what was done in the operations log.
 ## 21. Monthly base updates (D109)
 
 Nothing to do when it works. From the 1st to the 3rd (Paris time), Renovate opens
-`renovate/base-images` on the monorepo (Caddy, Postgres digests, Pocket ID,
-restic) and merges it once CI is green, on a weekday between 9:00 and 17:00.
-CI publishes `v1.0.<n>`; between the 1st and the 10th, Renovate moves
+`renovate/base-images` (Caddy, Postgres digests, restic) and
+`renovate/pocket-id` on the monorepo, and merges each once CI is green, on a
+weekday between 9:00 and 17:00. **Then Claude makes a release** (section 24):
+without one, nothing moves. Between the 1st and the 10th, Renovate moves
 `reconciler.image` and `status.image` in the instance repo and merges once
 Validate is green. The server moves within a minute; Pocket ID restarts
 (about a minute of failed sign-ins, D68).
@@ -1253,14 +1256,23 @@ platform: read why before anything else.
   the server went back to …": a new Caddy or Postgres image did not start;
   the previous version is back with its own images. Read the image's
   release notes and the container's logs (`bivy status`, then the status
-  page's logs), fix in the monorepo, and the next version moves on its own.
-- "A reconciler pass failed: bivouac-pocket-id … not healthy" after an
-  update: the new Pocket ID does not start, and nothing goes back by itself
-  (the previous one refuses a database the new one migrated: "downgrades
-  are not allowed"). Look at its logs first: a slow migration may just need
-  time. If it is broken: section 22 (the previous Pocket ID as a new version,
-  then `bivy restore pocket-id` with the owner's consent); what changed in
-  Pocket ID since the night is lost.
+  page's logs), fix in the monorepo, and the next release moves on its own.
+  The same for a new Pocket ID that never started: its database is back as
+  it was just before (D115), and nothing is lost.
+- "A reconciler pass failed: bivouac-pocket-id … not healthy" some time
+  after an update: Pocket ID had started, and broke later. Nothing goes back
+  by itself: section 22.
+- "it was healthy before the update of Bivouac to …, and is not since": an app does not go with
+  the new version. Nothing was undone: read the app's logs, fix the app or
+  the platform.
+- "the version … did not start (…): the previous one, …, is back": an app's
+  deployment failed and the app runs as before. The failed version's last
+  lines are in `/var/lib/bivouac/apps/<app>-failed.log`.
+- "its database has disappeared, and is not created again empty": the reconciler refuses to recreate it
+  empty. Find out why first; then `bivy restore <app>` (or, for Pocket ID,
+  `bivy restore pocket-id`). Only if the database was dropped on purpose and
+  should start empty, take its name out of
+  `/var/lib/bivouac/postgres/known-databases.json`, with the owner's consent.
 - "The reconciler running here was built N days ago": nothing moved for 45
   days. Look at the PRs above, at Mend's status for the repos, and whether
   the instance's `platform.yml` still has a `v1.0.<n>` tag (a `sha-` tag
@@ -1291,9 +1303,7 @@ version that understands it, written the old way (the same digest under its
 `sha-` tag), then write the new value (D109: four minutes of "invalid
 instance" on 21 Nov. 2026).
 
-**A version that must not go out alone**: keep it on a branch, or have the
-instance's PR wait by stepping the minor (`v1.1.0` in `ci.yml`): only
-`v1.0.<n>` steps merge by themselves.
+**A version that must not go out alone**: do not release it (section 24).
 
 ## 22. Bringing Pocket ID back after an update that broke it (consent)
 
@@ -1303,6 +1313,15 @@ D109). So when an update of Pocket ID breaks it, going back takes two
 things, in this order: the previous Pocket ID, then its database from the
 night before the update. Sign-in is down until both are done; the apps keep
 running, and people already signed in keep using them.
+
+**Usually done by itself since D115.** An update of Pocket ID first closes the
+sign-in address and copies the database (`pre-upgrade`); a version that never
+starts is undone with that copy, and only an alert remains. This section is
+for a Pocket ID that started and broke later, or an undoing that failed: the
+alert then gives the command. `bivy restore pocket-id --pre-upgrade` takes the
+copy made just before the update, instead of the night's; everything below
+holds, steps 2 and 3 included. `pre-upgrade` copies are not removed by the
+weekly clean-up.
 
 **1. Read before acting.** The alert says "A reconciler pass failed:
 bivouac-pocket-id … not healthy". `bivy status`, then Pocket ID's logs (the
@@ -1440,3 +1459,29 @@ version of each package is published by hand, from the owner's Mac.
    again), Claude cuts a patch release from CI. It is the first version with
    a provenance statement, which npm's page of the package shows. Done for
    Bivouac's own packages on 5 Dec. 2026, with 1.0.1.
+
+## 24. Releasing the platform (D115)
+
+Pushing to `main` publishes images nobody takes: a server moves to releases.
+At least one a month, or the 45-day alert rings; after the monthly base
+updates, and whenever a fix should go out.
+
+1. On a clean, up-to-date `main` whose CI is green: `npm run release:platform`
+   (or `-- <commit>` for an earlier one). It shows the base images and commits
+   that go out, and tags `platform-v1.0.<n>` locally.
+2. It **refuses Pocket ID together with Caddy or Postgres**: going back for
+   Caddy would leave the old Pocket ID in front of a migrated database.
+   Release the commit between the two first. CI publishes only the last commit
+   of a push, so the two updates are pushed or merged separately.
+3. Push the tag: `git push origin platform-v1.0.<n>`. `release-platform.yml`
+   gives both images their version, without building, and adds the release to
+   `releases.json` on the branch `releases`. If it fails, rerun it: it finishes
+   what is missing.
+
+A bad release is never withdrawn or moved: release the fix.
+
+**Once, by the owner, before the first release**: a tag ruleset on
+`platform-v*` in the monorepo's settings (restrict creations, updates and
+deletions, bypass for "Repository admin"), like the one on `cli-v*`. After the
+first release: a branch ruleset on `releases` that blocks deletion and force
+pushes, and nothing else (the workflow must be able to add to it).

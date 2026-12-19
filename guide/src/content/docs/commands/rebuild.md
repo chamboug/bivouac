@@ -128,7 +128,9 @@ Test 202611270915-3fa2: cx23 in fsn1 (€0.0081/hour incl. VAT), Flatcar 4459.2.
 ✓  Bringing the data back from the backup (a minute or more) (2 min)
 ✓  Starting Pocket ID and the apps (1 min)
   Pocket ID publishes the same signing keys as the real server
-  recipes: /api/health answers 200 through Caddy
+
+Verdict, app by app:
+  ✓ recipes: answers
 ✓  Comparing the copy with the real platform
 
 ✓ Your platform came back on the test server in 6 min: Pocket ID has the real signing keys, and recipes answers.
@@ -144,6 +146,8 @@ What is left for you:
      (bivy already deleted its copy on this computer.)
   2. Run the next test in three months, around 2027-02-27 (the platform reminds you, D44).
 ```
+
+The verdict has one line per app: `✓` it answers and nothing needs a look; `!` it answers, and the lines below say what to look at (shared layers or Nuxt behind, serious advisories in its packages); `✗` it did not come back, which also fails the test. `bivy` reads each app's code with this computer's access to GitHub.
 
 Each test asks for a new token: `bivy` deletes its copy at the end. With `--keep`, it stops after the checks with `The test server is still running at …, billed €…/hour, with a copy of the data. Delete it with: bivy rebuild --test --cleanup`.
 

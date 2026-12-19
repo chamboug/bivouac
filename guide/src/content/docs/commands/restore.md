@@ -8,7 +8,7 @@ description: Bring one app's data, or the sign-in's, back to a nightly backup co
 ## Usage
 
 ```sh
-bivy restore [app|pocket-id] [--plan | --list] [--snapshot <id> | --before <date>] [--only database|files]
+bivy restore [app|pocket-id] [--plan | --list] [--snapshot <id> | --before <date> | --pre-upgrade] [--only database|files]
 ```
 
 Run it on your computer, from the folder of your instance repository, or pass that folder with `--instance`. In a terminal, it asks for what you leave out: the app, the copy and the part to restore.
@@ -19,6 +19,7 @@ Run it on your computer, from the folder of your instance repository, or pass th
 | `--list` | Only read: list every backup copy of the app, or of Pocket ID, newest first, with its ID. |
 | `--snapshot <id>` | Restore this copy, by its ID (eight characters or more, as `--list` shows them). |
 | `--before <date>` | Restore the latest nightly copy taken at or before this date, in UTC: `2026-11-12` means the end of that day, `2026-11-12T08:00Z` a precise time. |
+| `--pre-upgrade` | For `pocket-id` only: the copy taken just before its last update. |
 | `--only database\|files` | Restore only the database, or only the files. Without it, both. Not for `pocket-id`, which has only a database. |
 | `--instance <dir>` | Your instance repository, if you are not in its folder. |
 | `--ssh-key <file>` | The SSH key used to reach the server. Without it, `bivy` uses the key you chose before, or the only key in `~/.ssh`. If there are several, it asks you to pick one, once, and remembers it. |
