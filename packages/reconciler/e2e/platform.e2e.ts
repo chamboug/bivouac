@@ -1330,10 +1330,12 @@ describe("k3. upgrading Pocket ID: a copy before, and going back if it does not 
     writeStateFile(platform, "backup/restore-interrupted-bivouac-pocket-id.json", JSON.stringify({ job: "restore", app: "bivouac-pocket-id", startedAt: 1 }));
     // Another version holds Pocket ID stopped rather than start its own on that database.
     docker("stop", "bivouac-pocket-id");
+    backToNormal();
     const other = runOnce(platform);
     expect(JSON.stringify(other.logs)).toContain("a restore of Pocket ID's database was interrupted");
     expect(pocketId().State.Running).toBe(false);
 
+    onTrial(RECONCILER_BAD_POCKET_ID);
     const loop = runLoopUntilExit(platform, RECONCILER_BAD_POCKET_ID, { BIVOUAC_BACKUP_REPOSITORY: repository() }, 240);
     expect(loop.status, JSON.stringify(loop.logs)).toBe(0);
     expect(migrated()).toBe("0");
