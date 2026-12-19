@@ -85,7 +85,7 @@ Details and verified facts per part: [`docs/architecture.md`](docs/architecture.
 | Reconciler | Polls Git every minute; bases, databases, OIDC clients, Caddy, containers; self-update by digest, on trial; a copy before each new Pocket ID, put back if it never starts; a lost database never recreated empty | D2, D50–D61, D109, D115 |
 | Deployment | App CI builds, `propose.yml` opens a PR, merged by itself if the layers did not change; an app whose new version does not start goes back to the previous one | D5, D21, D64, D86, D92 |
 | Apps | Nuxt template with shared layers by commit (npm packages decided, D116), installable on a phone, theme choice; Renovate for the layers only | D79, D80, D81, D103, D116 |
-| Base updates | Renovate once a month: monorepo base images, then a release made on purpose (`npm run release:platform`, runbook section 24), then the instance's reconciler (`v1.0.<n>`); rollback on a broken Caddy, Postgres or Pocket ID; alert after 45 days | D109, D115 |
+| Base updates | Once a month: Renovate on the monorepo's base images, a release made on purpose (`npm run release:platform`, runbook section 24), then the server asks its instance repo to take it (runbook section 26 to move an older instance); rollback on a broken Caddy, Postgres or Pocket ID; alert after 45 days | D109, D115 |
 | App MCPs | `mcp: true` opens `/mcp`, signed in through Pocket ID | D85 |
 | Alerts | Pushover from the server, healthchecks.io as dead man's switch, normal priority | D45, D76, D82 |
 | Status page | `status.apps.example.org`, through the reconciler's internal API | D8, D96 |

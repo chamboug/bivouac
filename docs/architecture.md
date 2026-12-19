@@ -100,11 +100,12 @@ How Bivouac works today, part by part. The reasons are in the [decision log](dec
   mcp: false                # true: Claude may connect to the app's /mcp (D85)
   ```
   The platform injects `DATABASE_URL`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `MCP_RESOURCE` (D85), `SESSION_SECRET` (`local`), and the app's own secrets. `SMTP_*` waits for a send-only relay (D70).
-- **Renovate** (Mend's free plan, one run every 4 hours): in app repos, the shared layers only (D81). Base images, once a month (D109), in two steps:
-  1. **monorepo** (`renovate.json`): from the 1st to the 3rd, two PRs on `packages/manifest/src/platform.ts`, `renovate/base-images` (Caddy, Postgres digests, restic) and `renovate/pocket-id`; Renovate merges each once CI is green, weekdays 9:00-17:00 Paris; majors wait for the owner, Postgres majors are never proposed (D29). CI then publishes the reconciler and the status page as `sha-<commit>`. Nothing goes out until a **release** (D115): `npm run release:platform` tags `platform-v1.0.<n>`, and `release-platform.yml` gives both images `v1.0.<n>`, same digest, and adds it to `releases.json` on the branch `releases`;
-  2. **instance repo** (`renovate.json`, from `template/`): from the 1st to the 10th, one grouped PR moves `reconciler.image` and `status.image` to the newest `v1.0.<n>` with its digest, merged once Validate is green, same hours; `v1.1.0` or `v2.0.0` waits for the owner. App images are never touched (D5).
+- **Updates of the platform's parts**, about once a month (D109, D115), in three steps:
+  1. **the monorepo takes them**: Renovate (`renovate.json`, Mend's free plan, one run every 4 hours) opens two PRs from the 1st to the 3rd on `packages/manifest/src/platform.ts`, `renovate/base-images` (Caddy, Postgres digests, restic) and `renovate/pocket-id`, and merges each once CI is green, weekdays 9:00-17:00 Paris; majors wait for the owner, Postgres majors are never proposed (D29). CI publishes the status page, then the reconciler with that page's digest inside (`BIVOUAC_STATUS_IMAGE`), as `sha-<commit>`: one version names every part;
+  2. **a release on purpose**: `npm run release:platform` tags `platform-v1.0.<n>`, and `release-platform.yml` gives both images `v1.0.<n>`, same digest, and adds it to `releases.json` on the branch `releases`;
+  3. **the server rings** (`bell.ts`): once per weekday between 9:00 and 17:00 Paris, it checks its token on the workflow `update.yml` of the instance repo, reads the list, and starts that workflow when a newer release is neither refused here nor held, and the last backup succeeded. The workflow calls `update-instance.yml` of the monorepo: a read-only job validates the configuration with the running and the new version; a job that may write, and runs no fetched code, checks the list again and commits `reconciler.image`. What GitHub refuses is an alert at once, and a token that expires is announced two weeks before.
 
-  Renovate is installed on the owner's account for these two repos only. Mend's page of each repo shows what it detected and what waits for its schedule; a PR still open at the start of a session is the first thing to look at.
+  `# held by bivy pin` at the end of that line keeps a version: a comment, because any version, old or new, can still read the file. App repos keep Renovate for the shared layers only (D81) until their own workflow exists. An instance made before the bell moves over with runbook section 26.
 
 ## The reconciler
 
@@ -117,7 +118,7 @@ TypeScript on Node LTS (`packages/reconciler`), image `ghcr.io/chamboug/bivouac-
 5. base services: networks, Postgres, Pocket ID, Caddy. A newer Pocket ID image is an upgrade (D115, `pocket-id-upgrade.ts`): Caddy answers "back in a few minutes" on the sign-in address, the database is copied (`pre-upgrade`), the new image starts; if it never becomes healthy, the copy and the previous reconciler come back by themselves;
 6. per app: database, role, extensions; OIDC client (and MCP client, D85) through Pocket ID's API; container with the right image, health-checked. A database in `postgres/known-databases.json` that disappeared stops its app instead of being created empty (D115);
 7. regenerates the Caddyfile and reloads Caddy;
-8. checks the metadata block, the disk, its own age (an image built more than 45 days ago means no release was made, or the monthly update is stuck, D109), and sends alerts and the heartbeat.
+8. checks the metadata block, the disk, its own age (an image built more than 45 days ago means no release was made, or the updates are stuck, D109), rings for a newer release (D115), and sends alerts and the heartbeat.
 
 It also runs the nightly backup, the weekly retention and restore test (D74, D75), `restore-app` (D90), `restore-pocket-id` (D110; passes stop after Postgres while it runs or after it was interrupted), `restore-platform` (D91), and the internal API for the status page (D96). Beside it, through `docker exec`: `status` (what the status page shows, with the last pass it saves in `reconciler/last-pass.json`) and `backup-now` (D105). Any other command is refused, so an unknown one never starts a second loop; `bivy` checks the reconciler knows a command before sending it.
 
@@ -149,10 +150,10 @@ The commands that reach the server log in with `--ssh-key`, else the key remembe
 | `bivy ssh`, `bivy exec` | Reach the server or an app without knowing SSH | built |
 | `bivy status` | Containers, last pass, backups, host, incidents, and what is worth a look; only reads (D105) | built |
 | `bivy backup` | A backup now, followed to its end, before a change that can lose data (D105) | built |
-| `bivy pin reconciler\|status <commit>` | Moves a platform image to a commit's version, pinned by its GHCR digest, written with its `v1.0.<n>` tag for Renovate; edits one line of `platform.yml`, commits nothing (D106, D109) | built |
+| `bivy pin <version\|commit\|latest>` | Holds the platform on one version of Bivouac, or takes the newest release; edits one line of `platform.yml`, commits nothing (D106, D115) | built |
 | `bivy login-link <user>` | A one-time sign-in link for an admin who lost every passkey, shown only at a terminal (D107) | built, tried on the miniature platform |
 | `bivy init` | Empty Hetzner project + domain → running platform (D99) | proven 22 Nov. 2026 |
-| `bivy configure backups\|alerts\|mail\|images` | Adds a missing part (D99, D113) | built |
+| `bivy configure backups\|alerts\|mail\|images\|updates` | Adds a missing part (D99, D113, D115) | built |
 | `bivy secret set <path>` | Changes one value of the platform secrets, typed hidden, every other value checked by hash; commits nothing (D108) | built |
 | `bivy rebuild --test` | Temporary server restored from backups, checked, destroyed, with a verdict per app: its answer, its layers, Nuxt, serious advisories (D91, D115) | proven |
 | `bivy rebuild` | Same server or IPs, restored from backups (D91) | `--plan` only so far |

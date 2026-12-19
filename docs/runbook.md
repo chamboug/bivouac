@@ -408,16 +408,12 @@ ssh "${O[@]}" core@<ipv4> '<command>'
    `/var/lib/bivouac/reconciler/image.env`, exits and comes back on the new
    image.
 
-   **Moving to a new version**: once CI on the monorepo's `main` is green for
-   the commit (it publishes `sha-<commit>`; a release adds `v1.0.<n>`, section 24), run `bivy pin
-   reconciler <commit>` in the instance repo (D106). It finds the digest of
-   the index on GHCR and the release tag with the same digest, writes
-   `ghcr.io/<owner>/bivouac-reconciler:v1.0.<n>@sha256:<digest>` in
-   `reconciler.image` (that line only; Renovate follows that tag, D109; a
-   version from before 21 Nov. 2026 has only its `sha-` tag, written with a
-   warning), runs the checks of `bivy validate`,
-   and prints the old and new values; then commit and push. The way back is
-   the old value, written back the same way. The new version is **on trial**
+   **Moving to a new version** happens by itself (section 21). By hand:
+   `bivy pin <version>` (or `<commit>`) in the instance repo holds that
+   version, `bivy pin latest` takes the newest release and follows the next
+   ones (D115). It finds the digest on GHCR, writes `reconciler.image` (that
+   line only), runs the checks of `bivy validate` and prints the old and new
+   values; then commit and push. The new version is **on trial**
    (`reconciler/trial.env`) until its first pass; `journalctl -u
    bivouac-reconciler` shows "on trial: start n of 3" from
    `/opt/bivouac/reconciler-trial`. If it fails three starts, the fourth goes
@@ -1004,31 +1000,25 @@ socket and no database.
 
 **Turning it on** (no DNS change: the wildcard covers the name):
 
-1. CI on the monorepo's `main` publishes both images for the commit; each
-   job's summary gives the digest.
-2. Move the reconciler first (`bivy pin reconciler <commit>`, section 8),
-   and check that it passed: the API comes with it, and nothing else changes
-   for the apps.
-3. Then add to `platform.yml` (any published version), and run
-   `bivy pin status <commit>`, which writes its real digest:
+1. Check that the server runs a version from after 19 Dec. 2026 (`bivy
+   status`): an older one asks for `status.image` too.
+2. Then add to `platform.yml` (the page's version comes with the
+   reconciler's, D115):
 
    ```yaml
    status:
-     image: ghcr.io/<owner>/bivouac-status:sha-<commit>@sha256:<digest>
      groups: [admins]
    ```
 
    The next pass creates the `admins` group and the `status` client in
    Pocket ID, starts the page on the internal network and routes it. Caddy
    asks for its certificate on the first visit.
-4. **The owner adds themself to `admins`** in Pocket ID's admin screen
+3. **The owner adds themself to `admins`** in Pocket ID's admin screen
    (Users → their account → groups). Nobody else.
 
 **Checks**: the page answers 200 on `/api/health` through Caddy; a member of
 another group is refused by Pocket ID; from an app container, the reconciler's
 port 8080 closes the connection.
-
-**A new version**: `bivy pin status <commit>`, then commit and push.
 
 **Turning it off**: remove the `status` block. The next pass drops its
 route; the container keeps running, unreachable, until removed by hand
@@ -1240,16 +1230,20 @@ Nothing to do when it works. From the 1st to the 3rd (Paris time), Renovate open
 `renovate/base-images` (Caddy, Postgres digests, restic) and
 `renovate/pocket-id` on the monorepo, and merges each once CI is green, on a
 weekday between 9:00 and 17:00. **Then Claude makes a release** (section 24):
-without one, nothing moves. Between the 1st and the 10th, Renovate moves
-`reconciler.image` and `status.image` in the instance repo and merges once
-Validate is green. The server moves within a minute; Pocket ID restarts
-(about a minute of failed sign-ins, D68).
+without one, nothing moves. On the next weekday between 9:00 and 17:00, if the
+last backup succeeded, the server reads the list of releases and starts the
+workflow *Update* of the instance repo (D115), which checks the configuration
+with the running and the new version, then commits `reconciler.image`. The
+server moves within a minute; Pocket ID restarts (about a minute of failed
+sign-ins, D68). An instance without the token still goes through Renovate:
+section 26.
 
 **At the start of every session**: `bivy status`, then the open Renovate
-PRs and the Dependency Dashboard issue of both repos (`gh pr list --author
-app/renovate`, `gh issue list --search Dashboard`, with the right `GH_TOKEN`).
-A PR still open means a red check, a major, or a minor step of the
-platform: read why before anything else.
+PRs and the Dependency Dashboard issue of the monorepo (`gh pr list --author
+app/renovate`, `gh issue list --search Dashboard`, with the right `GH_TOKEN`),
+and the last runs of *Update* on the instance repo (`gh run list --workflow
+update.yml`). A PR still open means a red check or a major; a failed run, a
+configuration the new version refuses: read why before anything else.
 
 **Alerts and what they mean**:
 - "The new reconciler version … was refused: … did not become healthy, and
@@ -1275,33 +1269,36 @@ platform: read why before anything else.
   `bivy restore pocket-id`). Only if the database was dropped on purpose and
   should start empty, take its name out of
   `/var/lib/bivouac/postgres/known-databases.json`, with the owner's consent.
+- "The server cannot ask for its own updates: …": GitHub refused its token,
+  or `update.yml` is missing. The alert says which; a new token is made from
+  the link `bivy configure updates` shows in the guide, then `bivy secret set
+  updates.github_token`.
 - "The reconciler running here was built N days ago": nothing moved for 45
-  days. First whether a release was made since (section 24), then look at the
-  PRs above, at Mend's status for the repos, and whether
-  the instance's `platform.yml` still has a `v1.0.<n>` tag (a `sha-` tag
-  written by hand stops Renovate: `bivy pin` again).
+  days. First whether a release was made since (section 24), then the runs of
+  *Update* on the instance repo, and whether the server asks at all (its logs:
+  "updates: …"). A version written as `sha-…` that is no release is never
+  moved: `bivy pin latest`.
+- "Bivouac is held at …": `bivy pin` holds it. `bivy pin latest` when the
+  reason is gone.
 - A backup that fails after an update: restic changed; it is not rolled
-  back. Pin the previous reconciler (`bivy pin reconciler <commit>`) until
+  back. Hold the previous version (`bivy pin <version>`) until
   fixed.
 
 **What Renovate sees**: Mend's page of each repo
 (`https://developer.mend.io/github/<owner>/<repo>`, the owner's sign-in)
 lists the detected dependencies, the updates "Awaiting Schedule" and the
 last jobs. The monorepo must show the four base images in
-`packages/manifest/src/platform.ts` only; the instance repo, the reconciler
-and the status page in `platform.yml` only.
+`packages/manifest/src/platform.ts` only.
 
 **An urgent security fix** (seen in a session, before the 1st): on Mend's
 page of the monorepo, tick the "base images" update and press
 "Create/Rebase" (the checkbox bypasses `schedule`, verified in Renovate's
-source; the merge still waits for green CI and the weekday hours), then the
-same on the instance repo once a release is made (section 24: CI alone
-publishes nothing Renovate sees). Or by hand: update the
-image in `packages/manifest/src/platform.ts` (tag and digest, `docker
-buildx imagetools inspect`), push to `main`, make a release once CI is green,
-then `bivy pin reconciler <commit>` and `bivy pin status <commit>` in the
-instance repo. Without the release, `bivy pin` writes a `sha-` tag, which
-Renovate no longer moves.
+source; the merge still waits for green CI and the weekday hours). Or by
+hand: update the image in `packages/manifest/src/platform.ts` (tag and digest,
+`docker buildx imagetools inspect`) and push to `main`. Then make a release
+once CI is green (section 24), and do not wait for the next weekday: start
+*Update* from the instance repo's Actions tab, or `bivy pin latest`, commit and
+push.
 
 **A new kind of value in `platform.yml`** (a tag format, a field): the
 running reconciler reads it with its own schema. Move the server first to a
@@ -1349,10 +1346,9 @@ verified in Renovate's docs; `v?` because the docs do not say whether the
 ```
 
 Push to `main`; once CI is green, make a release (section 24), then `bivy pin
-reconciler <commit>` in the instance repo, commit and push. Quicker, and what
-the alert proposes: pin the Bivouac from before the update, and leave
-Renovate's pull request on the instance repo closed until a release holds the
-working Pocket ID, since it would move the older `v1.0.<n>` forward again. Within a
+latest` in the instance repo, commit and push. Quicker, and what the alert
+proposes: hold the Bivouac from before the update (`bivy pin <version>`) until
+a release has the working Pocket ID, then `bivy pin latest`. Within a
 minute the server runs the previous Pocket ID, which refuses today's
 database: Pocket ID keeps failing until step 3, as expected.
 
@@ -1493,3 +1489,26 @@ A bad release is never withdrawn or moved: release the fix.
 deletions, bypass for "Repository admin"), like the one on `cli-v*`. After the
 first release: a branch ruleset on `releases` that blocks deletion and force
 pushes, and nothing else (the workflow must be able to add to it).
+
+## 26. Moving an instance from Renovate to its own updates (D115, once)
+
+For an instance made before the bell. New ones are made this way by `bivy
+init`. In this order, with the owner:
+
+1. A release that has the bell goes out (section 24) and reaches the server as
+   before, through Renovate. `bivy status` names it. It ignores `status.image`.
+2. In the instance repo, add `.github/workflows/update.yml`, copied from
+   `template/`, and push. Start it once from the Actions tab: it says there is
+   nothing newer.
+3. `bivy configure updates`: the owner makes the token from the link it shows
+   (that repository alone, Actions: Read and write, no expiration) and types
+   it. The next weekday, no "cannot ask for its own updates" alert: it works.
+4. Remove `renovate.json`, then Renovate's access to that repo (GitHub,
+   Settings, Applications, Renovate, Configure). The monorepo keeps it.
+5. Take `image` out of the `status` block. From then on, a version older than
+   step 1 cannot read the file: to go back to one, put the line back.
+
+The way back until step 4: nothing to undo, Renovate still works.
+
+**For `bivy init`**: the version in `template/platform.yml` must have the bell.
+After the first such release, move it there, then release `bivy` (section 23).

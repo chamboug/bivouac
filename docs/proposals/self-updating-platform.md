@@ -1,6 +1,6 @@
 # Proposal: a platform you never have to update
 
-Status: **decided by the owner on 6 Dec. 2026 as D115; steps 1 to 3 of its order of work are built on the branch `self-updating-platform` (19 Dec. 2026), except what only the owner can do; step 4 is not.** This file is its design. Rewritten on 19 Dec. 2026 around the normal case: what is built now, what waits for a need, and what happens when something fails. Part numbers are unchanged, since other documents cite them. The longer version, with every deferred detail, is in Git: `git show f8453e1:docs/proposals/self-updating-platform.md`.
+Status: **decided by the owner on 6 Dec. 2026 as D115; steps 1 to 3 of its order of work are built on the branch `self-updating-platform` (19 Dec. 2026), except what only the owner can do; of step 4, parts 2 and 8 are built on the branch `instance-updates`, the packages (D116) on `app-packages`, parts 3 and 4 are not.** This file is its design. Rewritten on 19 Dec. 2026 around the normal case: what is built now, what waits for a need, and what happens when something fails. Part numbers are unchanged, since other documents cite them. The longer version, with every deferred detail, is in Git: `git show f8453e1:docs/proposals/self-updating-platform.md`.
 
 ## In normal times
 
@@ -234,6 +234,7 @@ Each part is tested on the miniature platform, where **each failure it guards ag
 
 - Pocket ID 3: whether its upgrade tool works on our Postgres and on the internal network. On the miniature platform.
 - npm: which command moves `nuxt` and its own dependencies in the lockfile and nothing else; how `min-release-age` (11.10 or later) treats versions already in a lockfile and how to exempt `@bivouacjs`; that `npm install --ignore-scripts --package-lock-only` runs no package's code; how to check a provenance statement (`npm audit signatures`, from memory).
+- Done, 19 Dec. 2026, in GitHub's docs: starting and enabling a workflow both need Actions: write, and a link fills in the page that makes a fine-grained token.
 - GitHub: that a fine-grained token's `workflow_dispatch` starts a workflow on the default branch with the permissions the workflow file sets; that job 3's dispatch needs `actions: write`; that a token on "all repositories" covers later ones, and that a free organization can lift the 366-day limit (both from memory).
 - How the server learns an app's repo (from its image's name, or a label the build writes).
 - For part 7, when its time comes: Postgres's support window, a dump loading into a newer major, and whether a PostGIS minor needs `ALTER EXTENSION ... UPDATE`.
