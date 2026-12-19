@@ -1103,7 +1103,9 @@ describe("k. restoring one app's data (runbook section 14)", () => {
 describe("k2. restoring Pocket ID's database (runbook section 22, D110)", () => {
   const RESTIC = PLATFORM_IMAGES.restic;
   const repository = () => `${platform.state}/restic-repo`;
-  const env = () => ({ BIVOUAC_BACKUP_REPOSITORY: repository() });
+  // A copy of a running Pocket ID says it still runs: the restored one waits
+  // until that expires, under two minutes (D68). The server's own timeout covers it.
+  const env = () => ({ BIVOUAC_BACKUP_REPOSITORY: repository(), BIVOUAC_HEALTH_TIMEOUT: "180" });
   const restore = (...args: string[]) => runOnce(platform, { command: "restore-pocket-id", args, env: env() });
   const restic = (...args: string[]) =>
     docker("run", "--rm", "--env", `RESTIC_PASSWORD=${RESTIC_PASSWORD}`, "--env", "RESTIC_REPOSITORY=/repo", "--volume", `${repository()}:/repo`, RESTIC, ...args);
