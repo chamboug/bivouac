@@ -1379,7 +1379,8 @@ describe("k4. a known database that disappeared (D115, part 12)", () => {
   });
 
   it("the same for Pocket ID: the pass stops there, and nobody finds an empty sign-in", () => {
-    const env = { BIVOUAC_BACKUP_REPOSITORY: repository() };
+    // As above: the copy of a running Pocket ID takes up to two minutes to start (D68).
+    const env = { BIVOUAC_BACKUP_REPOSITORY: repository(), BIVOUAC_HEALTH_TIMEOUT: "180" };
     const users = superuser("bivouac_pocket_id", "SELECT count(*) FROM public.users").stdout.trim();
     docker("stop", "bivouac-pocket-id");
     expect(superuser("postgres", "DROP DATABASE bivouac_pocket_id WITH (FORCE)").stderr).toBe("");
