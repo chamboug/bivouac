@@ -1,8 +1,26 @@
+import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { get } from "node:http";
 import { expect, test } from "@playwright/test";
 import postgres from "postgres";
 import { storageDir } from "../../playwright.config";
+
+test("an app nobody could sign in to does not pass for healthy", async ({ request }) => {
+  const { OIDC_CLIENT_SECRET: _without, ...env } = process.env;
+  const app = spawn("node", [".output/server/index.mjs"], {
+    env: { ...env, PORT: "3101", OIDC_ISSUER: "http://localhost:4010", OIDC_CLIENT_ID: "test-client" },
+    stdio: "ignore",
+  });
+  try {
+    // 503 is also what it answers while its migrations run: the reason tells them apart.
+    await expect(async () => {
+      const reply = await request.get("http://localhost:3101/api/health");
+      expect([reply.status(), reply.statusText()]).toEqual([503, "Sign-in not configured"]);
+    }).toPass({ timeout: 20_000 });
+  } finally {
+    app.kill();
+  }
+});
 
 test("the health endpoint is public and sees the database", async ({ request }) => {
   const reply = await request.get("/api/health");
