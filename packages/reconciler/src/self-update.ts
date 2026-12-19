@@ -90,6 +90,7 @@ export interface SelfUpdateOptions {
   /** Pulls an image, with registry credentials when needed. */
   pull: (image: string) => Promise<void>;
   log: (message: string, fields?: Record<string, unknown>) => void;
+  now?: () => number;
 }
 
 /**
@@ -97,6 +98,10 @@ export interface SelfUpdateOptions {
  * (Renovate, D109) is taken to be stuck: a month, plus two weeks of slack.
  */
 export const STALE_AFTER_DAYS = 45;
+
+/** A registry that does not answer is not asked again every minute, nor reported for a short outage. */
+export const DOWNLOAD_RETRY_MS = 10 * 60_000;
+export const DOWNLOAD_ALERT_MS = 24 * 3_600_000;
 
 /** Name of the throwaway container that runs a new version's self-test. */
 export const SELFTEST_CONTAINER = "bivouac-reconciler-selftest";
@@ -108,6 +113,8 @@ export class SelfUpdater {
   private desired: string | undefined;
   /** When the running version was built, once known. */
   private builtAt: Date | undefined;
+  /** The new version whose download fails, and since when. Forgotten at a restart, which tries at once. */
+  private failing: { image: string; since: number; lastTry: number; reason: string } | undefined;
 
   constructor(private readonly options: SelfUpdateOptions) {
     const path = join(options.stateDir, REFUSED_FILE);
@@ -152,9 +159,9 @@ export class SelfUpdater {
       return undefined;
     }
 
+    if (!(await this.download(desired))) return undefined;
     log("moving to a new reconciler version", { from: current, to: desired });
     try {
-      if (!(await this.options.docker.imageExists(desired))) await this.options.pull(desired);
       await this.selftest(desired);
     } catch (error) {
       this.refuse(desired, (error as Error).message);
@@ -171,6 +178,26 @@ export class SelfUpdater {
     writeIfChanged(trialFile, `BIVOUAC_TRIAL_IMAGE=${desired}\nBIVOUAC_PREVIOUS_IMAGE=${previous}\n`, 0o600);
     writeIfChanged(join(stateDir, IMAGE_ENV_FILE), `BIVOUAC_RECONCILER_IMAGE=${desired}\n`, 0o600);
     return desired;
+  }
+
+  /**
+   * A download cut short says nothing about the version: it is tried again
+   * on later passes, and reported if it lasts (D115, part 12).
+   */
+  private async download(image: string): Promise<boolean> {
+    const now = (this.options.now ?? Date.now)();
+    if (this.failing && this.failing.image !== image) this.failing = undefined;
+    if (this.failing && now - this.failing.lastTry < DOWNLOAD_RETRY_MS) return false;
+    try {
+      if (!(await this.options.docker.imageExists(image))) await this.options.pull(image);
+      this.failing = undefined;
+      return true;
+    } catch (error) {
+      const reason = (error as Error).message;
+      this.failing = { image, since: this.failing?.since ?? now, lastTry: now, reason };
+      this.options.log("the new reconciler version could not be downloaded: trying again later", { image, reason });
+      return false;
+    }
   }
 
   /**
@@ -231,6 +258,12 @@ export class SelfUpdater {
     const incidents: Observation["incidents"] = [];
     const reason = this.desired ? this.refused.get(this.desired) : undefined;
     if (reason) incidents.push({ key: `reconciler:${this.desired}`, message: `The new reconciler version ${this.desired} was refused: ${reason}` });
+    if (this.failing && this.failing.image === this.desired && now.getTime() - this.failing.since >= DOWNLOAD_ALERT_MS) {
+      incidents.push({
+        key: `reconciler:download:${this.desired}`,
+        message: `The new reconciler version ${this.desired} could not be downloaded for a day, and is still being tried: ${this.failing.reason}`,
+      });
+    }
     const days = this.builtAt ? Math.floor((now.getTime() - this.builtAt.getTime()) / 86_400_000) : 0;
     if (days > STALE_AFTER_DAYS) {
       incidents.push({

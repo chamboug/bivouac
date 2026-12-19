@@ -6,7 +6,8 @@ import { POCKET_ID_USERS_IS_TABLE, REBUILD_CONTAINERS, checked, dumpsFit, lastLi
 import { POCKET_ID_DATABASE, joinPlatformNetworks, postgresServer, type Runtime } from "./base.js";
 import { APP_CONNECTION_LIMIT } from "./apps.js";
 import { acquireLock, releaseLock } from "./lock.js";
-import { countIn, databaseName, ensureDatabase } from "./postgres.js";
+import { ensureKnownDatabase } from "./known-databases.js";
+import { countIn, databaseName } from "./postgres.js";
 import { listSnapshots, loadDump, volumeNames, type Snapshot } from "./restore.js";
 import { deriveSecret, type PlatformSecrets } from "./secrets.js";
 
@@ -274,7 +275,7 @@ export async function restorePlatform(context: PlatformRestoreContext, options: 
       const password = deriveSecret(secrets.master_secret, `db:${database}`);
       const extensions = [...new Set([...(app?.database?.extensions ?? []), ...(await dumpExtensions(runtime, dumpDir, database))])];
       // Apps get their session cap at once (APP_CONNECTION_LIMIT), Pocket ID none, as on a pass.
-      await ensureDatabase(server, { name: database, password, extensions, ...(app ? { connectionLimit: APP_CONNECTION_LIMIT } : {}) });
+      await ensureKnownDatabase(stateDir, server, { name: database, password, extensions, ...(app ? { connectionLimit: APP_CONNECTION_LIMIT } : {}) });
       // Never into a database that holds data: this only fills empty ones. A
       // database this restore started is loaded in one transaction, so it is
       // either whole (done) or still empty (to load again).

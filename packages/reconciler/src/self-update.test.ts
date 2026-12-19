@@ -118,6 +118,47 @@ describe("self-update", () => {
     expect(existsSync(envFile)).toBe(false);
   });
 
+  it("tries a failed download again later, instead of refusing the version, and reports it after a day (D115)", async () => {
+    const stateDir = directory();
+    const logs: string[] = [];
+    let now = Date.parse("2027-01-04T09:00:00Z");
+    let works = false;
+    let pulls = 0;
+    const self = new SelfUpdater({
+      docker: { ...fakeDocker(0, []), imageExists: async () => false } as unknown as Docker,
+      stateDir,
+      current: CURRENT,
+      pull: async () => {
+        pulls += 1;
+        if (!works) throw new Error("unexpected EOF");
+      },
+      log: (message) => void logs.push(message),
+      now: () => now,
+    });
+    const desired = checkout(NEXT);
+    expect(await self.check(desired)).toBeUndefined();
+    now += 60_000;
+    expect(await self.check(desired)).toBeUndefined();
+    expect(pulls).toBe(1);
+    expect(logs).toEqual(["the new reconciler version could not be downloaded: trying again later"]);
+    expect(self.observation(new Date(now)).incidents).toEqual([]);
+
+    now += 24 * 3_600_000;
+    expect(await self.check(desired)).toBeUndefined();
+    expect(pulls).toBe(2);
+    expect(self.observation(new Date(now)).incidents).toEqual([
+      { key: `reconciler:download:${NEXT}`, message: expect.stringMatching(/could not be downloaded for a day.*unexpected EOF/) },
+    ]);
+    // platform.yml no longer asks for it: nothing left to report.
+    await self.check(checkout(CURRENT));
+    expect(self.observation(new Date(now)).incidents).toEqual([]);
+
+    works = true;
+    now += 3_600_000;
+    expect(await self.check(desired)).toBe(NEXT);
+    expect(existsSync(join(stateDir, IMAGE_ENV_FILE))).toBe(true);
+  });
+
   it("puts the new version on trial, with the one it leaves, before moving to it", async () => {
     const { self, stateDir } = updater(0);
     writeFileSync(join(stateDir, TRIAL_STARTS_FILE), "3\n");

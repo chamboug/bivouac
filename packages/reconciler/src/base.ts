@@ -12,7 +12,8 @@ import {
 } from "@bivouacjs/core";
 import { MANAGED_LABEL, ensureContainer, waitHealthy, type ContainerSpec, type EnsureResult } from "./containers.js";
 import type { Docker } from "./docker.js";
-import { closePlatformDatabases, connectionString, ensureDatabase, type PostgresServer } from "./postgres.js";
+import { MissingDatabaseError, ensureKnownDatabase } from "./known-databases.js";
+import { closePlatformDatabases, connectionString, type PostgresServer } from "./postgres.js";
 import { SecretsError, deriveSecret, type PlatformSecrets, type RegistryLogin } from "./secrets.js";
 
 type MailConfig = NonNullable<PlatformConfig["mail"]>;
@@ -163,7 +164,12 @@ export async function ensureBase(
     password: deriveSecret(secrets.master_secret, `db:${POCKET_ID_DATABASE}`),
     extensions: [],
   };
-  changes.push(...(await ensureDatabase(server, pocketIdDatabase)));
+  try {
+    changes.push(...(await ensureKnownDatabase(runtime.stateDir, server, pocketIdDatabase)));
+  } catch (error) {
+    if (!(error instanceof MissingDatabaseError)) throw error;
+    throw new Error(`Pocket ID's database has disappeared, and is not created again empty: nobody could sign in. Bring it back with: bivy restore pocket-id. If every app lost its data too: bivy rebuild`);
+  }
 
   const pocketIdSecrets = join(runtime.stateDir, "secrets", "pocket-id");
   const pocketIdInputs = writeSecretFiles(

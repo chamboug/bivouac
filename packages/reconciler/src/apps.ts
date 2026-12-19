@@ -3,7 +3,8 @@ import type { Runtime } from "./base.js";
 import { ensureContainer, waitFor } from "./containers.js";
 import { appBeingRestored, interruptedRestore } from "./lock.js";
 import { PocketId } from "./pocket-id.js";
-import { connectionString, databaseName, ensureDatabase, type PostgresServer } from "./postgres.js";
+import { MissingDatabaseError, ensureKnownDatabase } from "./known-databases.js";
+import { connectionString, databaseName, type PostgresServer } from "./postgres.js";
 import { decryptAppSecrets, deriveSecret, registryLogin, type PlatformSecrets } from "./secrets.js";
 
 /**
@@ -75,8 +76,26 @@ export async function ensureApp(context: AppContext, app: AppManifest, platformA
     const running = (await runtime.docker.inspectContainer(appContainerName(app.name)))?.State?.Running === true;
     return { name: app.name, routed: running, changes, failure: (error as Error).message };
   }
-  const values = await appValues(context, app, changes);
   const container = appContainerName(app.name);
+  let values: Record<string, string>;
+  try {
+    values = await appValues(context, app, changes);
+  } catch (error) {
+    if (!(error instanceof MissingDatabaseError)) throw error;
+    // Removed rather than stopped: a stopped container means a failed
+    // deployment (D21), and this app must start by itself once its data is back.
+    if (await runtime.docker.inspectContainer(container)) {
+      await runtime.docker.stopContainer(container);
+      await runtime.docker.removeContainer(container);
+      changes.push(`container ${container} removed`);
+    }
+    return {
+      name: app.name,
+      routed: false,
+      changes,
+      failure: `its database has disappeared, and is not created again empty: the app is stopped. Bring its data back with: bivy restore ${app.name}`,
+    };
+  }
 
   const result = await ensureContainer(
     runtime.docker,
@@ -144,7 +163,7 @@ async function appValues(context: AppContext, app: AppManifest, changes: string[
       extensions: app.database.extensions,
       connectionLimit: APP_CONNECTION_LIMIT,
     };
-    changes.push(...(await ensureDatabase(postgres, database)));
+    changes.push(...(await ensureKnownDatabase(context.runtime.stateDir, postgres, database)));
     values["db.url"] = connectionString(postgres, database);
   }
 

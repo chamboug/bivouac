@@ -15,6 +15,13 @@ export interface PostgresServer {
   superuserPassword: string;
 }
 
+/** A database that should be there and is not: it must come back from a copy, never be created empty. */
+export class MissingDatabaseError extends Error {
+  constructor(readonly database: string) {
+    super(`the database ${database} has disappeared`);
+  }
+}
+
 /**
  * Brings one database to its spec and returns what it changed:
  *
@@ -23,10 +30,13 @@ export interface PostgresServer {
  *   (`REVOKE CONNECT ... FROM PUBLIC`);
  * - the declared extensions.
  *
+ * With `mayCreate: false`, a missing database is an error, but its role is
+ * still there afterwards: a restore needs it as the owner.
+ *
  * Nothing is ever dropped (D18). Whether the password is right is checked by
  * logging in with it, since Postgres only keeps a salted hash.
  */
-export async function ensureDatabase(server: PostgresServer, spec: DatabaseSpec): Promise<string[]> {
+export async function ensureDatabase(server: PostgresServer, spec: DatabaseSpec, options: { mayCreate?: boolean } = {}): Promise<string[]> {
   const changes: string[] = [];
   const role = pg.escapeIdentifier(spec.name);
   await withClient(server, "postgres", "postgres", server.superuserPassword, async (admin) => {
@@ -42,6 +52,7 @@ export async function ensureDatabase(server: PostgresServer, spec: DatabaseSpec)
     }
     const databases = await admin.query("SELECT 1 FROM pg_database WHERE datname = $1", [spec.name]);
     if (databases.rowCount === 0) {
+      if (options.mayCreate === false) throw new MissingDatabaseError(spec.name);
       await admin.query(`CREATE DATABASE ${role} OWNER ${role}`);
       changes.push(`database ${spec.name}`);
     }
