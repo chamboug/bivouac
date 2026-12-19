@@ -1128,9 +1128,9 @@ confirmation, asks again; Ctrl-C stops with nothing created (or the DNS
 untouched), and the next run resumes at that question. Anything but `done`
 after the first admin is created stops the run with `/setup` still open to
 your address. After `done`, the first-admin page closes when the server next
-reads Git (a minute or two). The last question waits for `done` once Renovate
-is installed on the instance repo, "Only select repositories", that repo
-alone (D109); bivy holds no GitHub token and cannot check it.
+reads Git (a minute or two). The last question is the
+token the server asks for its updates with (D115), checked on the pushed repo;
+a run stopped there resumes there.
 
 **Git identity**: bivy stops before any question if git has no `user.name`
 or `user.email`, since it commits to the instance repo in the owner's name.
@@ -1273,6 +1273,9 @@ configuration the new version refuses: read why before anything else.
   or `update.yml` is missing. The alert says which; a new token is made from
   the link `bivy configure updates` shows in the guide, then `bivy secret set
   updates.github_token`.
+- "The server asked its instance repo for Bivouac …, and it did not come":
+  the last run of *Update* failed (`gh run view --log-failed`). Fix what the
+  new version refuses in the configuration, then start *Update* again.
 - "The reconciler running here was built N days ago": nothing moved for 45
   days. First whether a release was made since (section 24), then the runs of
   *Update* on the instance repo, and whether the server asks at all (its logs:
@@ -1508,7 +1511,9 @@ init`. In this order, with the owner:
 5. Take `image` out of the `status` block. From then on, a version older than
    step 1 cannot read the file: to go back to one, put the line back.
 
-The way back until step 4: nothing to undo, Renovate still works.
+The way back until step 4: nothing to undo, Renovate still works. Until then
+too, `bivy pin` does not hold a version against Renovate: it does not know the
+mark.
 
 **For `bivy init`**: the version in `template/platform.yml` must have the bell.
 After the first such release, move it there, then release `bivy` (section 23).

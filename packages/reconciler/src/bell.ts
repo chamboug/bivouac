@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { newerRelease, readReleases, readVersionLine, releasesUrl } from "@bivouacjs/core";
-import type { Observation } from "./alerts.js";
+import { type Observation, redact } from "./alerts.js";
 import { writeIfChanged } from "./base.js";
 
 /**
@@ -49,6 +49,10 @@ interface BellState {
   day?: string;
   /** What GitHub refused, reported until a later day works. */
   problem?: string;
+  /** What was asked for, and the image named in platform.yml at that moment: still named the next day, the workflow did not take it. */
+  asked?: { version: string; from: string };
+  /** A version asked for that did not come. */
+  stuck?: string;
   /** When the token stops working, when GitHub says so. */
   expiresAt?: number;
 }
@@ -84,10 +88,10 @@ export class Bell {
     if (!open || this.state.day === day || now < this.retryAt) return;
     try {
       const expiresAt = await this.checkToken(target);
-      await this.ringIfNewer(target, platformYml, backupOk);
-      this.save({ day, ...(expiresAt === undefined ? {} : { expiresAt }) });
+      const rung = await this.ringIfNewer(target, platformYml, backupOk);
+      this.save({ day, ...rung, ...(expiresAt === undefined ? {} : { expiresAt }) });
     } catch (error) {
-      const message = (error as Error).message;
+      const message = redact((error as Error).message);
       if (error instanceof Refused) this.save({ ...this.state, day, problem: message });
       else this.retryAt = now + RETRY_MS;
       this.options.log("updates: could not look for a newer version", { error: message });
@@ -98,6 +102,9 @@ export class Bell {
     const incidents: Observation["incidents"] = [];
     const fix = "Make a new one, then: bivy secret set updates.github_token";
     if (this.state.problem) incidents.push({ key: "updates:bell", message: `The server cannot ask for its own updates: ${this.state.problem}. If the token is the cause: ${fix.charAt(0).toLowerCase()}${fix.slice(1)}` });
+    if (this.state.stuck) {
+      incidents.push({ key: "updates:stuck", message: `The server asked its instance repo for Bivouac ${this.state.stuck}, and it did not come. On GitHub, the repo's Actions tab, the last run of Update says why: most often, the new version refuses something in the configuration` });
+    }
     const days = this.state.expiresAt === undefined ? Infinity : Math.floor((this.state.expiresAt - now) / 86_400_000);
     if (!this.state.problem && days <= EXPIRY_WARNING_DAYS) {
       incidents.push({ key: "updates:expiry", message: `The GitHub token the server asks for its updates with stops working on ${new Date(this.state.expiresAt as number).toISOString().slice(0, 10)}. ${fix}` });
@@ -114,18 +121,27 @@ export class Bell {
     return Number.isNaN(expiresAt) ? undefined : expiresAt;
   }
 
-  private async ringIfNewer(target: BellTarget, platformYml: string, backupOk: boolean): Promise<void> {
+  private async ringIfNewer(target: BellTarget, platformYml: string, backupOk: boolean): Promise<Pick<BellState, "asked" | "stuck">> {
     const { current, log } = this.options;
     const owner = current.split("/")[1] ?? "";
     const response = await this.fetch(releasesUrl(owner), { signal: AbortSignal.timeout(20_000) });
     if (!response.ok) throw new Error(`the list of releases answered HTTP ${response.status}`);
     const line = readVersionLine(platformYml);
     const release = line ? newerRelease(readReleases(await response.text()), line) : undefined;
-    if (!release) return;
-    if (this.options.refused(release.digest)) return log("updates: the newest version was refused by this server", { version: release.version });
-    if (!backupOk) return log("updates: a newer version waits for a backup that succeeds", { version: release.version });
+    if (!line || !release) return {};
+    if (this.options.refused(release.digest)) {
+      log("updates: the newest version was refused by this server", { version: release.version });
+      return {};
+    }
+    const asked = this.state.asked?.from === line.image ? this.state.asked : undefined;
+    const before = asked ? { asked, stuck: asked.version } : {};
+    if (!backupOk) {
+      log("updates: a newer version waits for a backup that succeeds", { version: release.version });
+      return before;
+    }
     await this.github(target, "POST", "/dispatches", { ref: "main" });
     log("updates: asked the instance repo for a newer version", { version: release.version });
+    return { asked: { version: release.version, from: line.image }, ...(asked ? { stuck: release.version } : {}) };
   }
 
   private async github(target: BellTarget, method: string, path: string, body?: unknown): Promise<Response> {

@@ -5,7 +5,7 @@ name: Merge deployments
 # sign-in code) did not change (D86, D81). Anything else waits for the owner.
 # workflow_run always runs this file as it is on main, never a PR's copy, so a
 # PR cannot change the rules that merge it. The script lives here, not in the
-# monorepo, so no code from elsewhere holds write access to this repo.
+# monorepo (update.yml's does, and may write here too: D115).
 # This is no barrier: whoever can push to main still can (D64).
 
 on:

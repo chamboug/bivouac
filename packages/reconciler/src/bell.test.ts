@@ -64,6 +64,34 @@ describe("the server rings for its updates (D115, part 2)", () => {
     expect(rings()).toBe(2);
   });
 
+  it("says the next day that a version asked for did not come, until it does", async () => {
+    const { make, clock } = bell();
+    const self = make();
+    await self.tick(TARGET, OLD, true);
+    clock.now += 24 * HOUR;
+    await self.tick(TARGET, OLD, true);
+    expect(make().observation().incidents).toEqual([{ key: "updates:stuck", message: expect.stringMatching(/asked its instance repo for Bivouac 1\.0\.10.*last run of Update/) }]);
+    // Still said while a backup is awaited, over once the version is there.
+    clock.now += 24 * HOUR;
+    await self.tick(TARGET, OLD, false);
+    expect(self.observation().incidents).toHaveLength(1);
+    clock.now += 24 * HOUR;
+    await self.tick(TARGET, platform(image("1.0.10", "b")), true);
+    expect(self.observation().incidents).toEqual([]);
+  });
+
+  it("never takes another release, out the day after an update, for one that did not come", async () => {
+    const answers: Answers = {};
+    const { make, clock, rings } = bell(answers);
+    const self = make();
+    await self.tick(TARGET, OLD, true);
+    answers.list = () => Response.json({ releases: [...LIST.releases, { version: "1.0.11", commit: "c".repeat(40), images: { reconciler: digest("c") } }] });
+    clock.now += 24 * HOUR;
+    await self.tick(TARGET, platform(image("1.0.10", "b")), true);
+    expect(rings()).toBe(2);
+    expect(self.observation().incidents).toEqual([]);
+  });
+
   it("stays quiet at night, on weekends, without a token, and when nothing should move", async () => {
     for (const at of ["2027-01-12T07:59:00Z", "2027-01-12T16:00:00Z", "2027-01-16T10:00:00Z"]) {
       const quiet = bell();

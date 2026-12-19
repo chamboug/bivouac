@@ -313,6 +313,22 @@ describeWithDocker("bivy init", () => {
     expect(pushed).toBe("bivy configure updates");
   }, 120_000);
 
+  it("pushes the updates token again when the push failed, and never calls it done before", async () => {
+    const run = setup({ answers: {}, typed: typedAll() });
+    const git = run.deps.git;
+    let pushes = 0;
+    run.deps.git = (dir, args) => {
+      const last = git(dir, ["log", "-1", "--format=%s"]).stdout.trim();
+      if (args[0] === "push" && last === "bivy configure updates" && pushes++ === 0) return { status: 1, stdout: "", stderr: "network down" };
+      return git(dir, args);
+    };
+    await expect(init(run.deps)).rejects.toThrow(/git push failed: network down/);
+    expect(run.git(run.bare, ["log", "-1", "--format=%s", "main"]).stdout.trim()).not.toBe("bivy configure updates");
+    await init(run.deps);
+    expect(run.git(run.bare, ["log", "-1", "--format=%s", "main"]).stdout.trim()).toBe("bivy configure updates");
+    expect(existsSync(join(run.config, "updates-token"))).toBe(false);
+  }, 120_000);
+
   it("creates nothing without the typed confirmation: a typo asks again, Ctrl-C stops", async () => {
     const run = setup({ answers: {}, typed: ["apps.example.com"] });
     await expect(init(run.deps)).rejects.toThrow(/cancelled/);

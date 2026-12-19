@@ -55,7 +55,7 @@ $ bivy pin 1.0.130
 
 Held: no update, security fixes included, reaches the server until: bivy pin latest
 Nothing is committed or pushed: the server moves once this change is on main.
-The way back: git checkout platform.yml before the commit, git revert after it.
+The way back: git checkout platform.yml before the commit; after it, git revert.
 ```
 
 Then commit and push `platform.yml`:

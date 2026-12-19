@@ -26,6 +26,7 @@ Once alerts are set up (`bivy init`, or [`bivy configure alerts`](../../commands
 - a backup, or the weekly restore check, that failed;
 - an app that does not start;
 - a disk more than 80% full;
+- an update that did not go through, because the new version refuses something in your configuration;
 - an update that was refused, with the version the server went back to;
 - a GitHub token that no longer works, or stops working within two weeks;
 - no update for 45 days: something is stuck, or you held a version with [`bivy pin`](../../commands/pin/);

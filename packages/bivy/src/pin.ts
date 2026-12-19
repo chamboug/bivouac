@@ -247,7 +247,8 @@ export async function pin(dependencies: PinDependencies, args: string[]): Promis
     log("");
     log(held ? "Held: no update, security fixes included, reaches the server until: bivy pin latest" : "The server takes the next versions by itself.");
     log("Nothing is committed or pushed: the server moves once this change is on main.");
-    log(`The way back: git checkout platform.yml before the commit, git revert after it.`);
+    const back = line.value.match(/:(?:v|sha-)([\w.]+)/)?.[1];
+    log(`The way back: git checkout platform.yml before the commit; after it, ${!held && back ? `bivy pin ${back}` : "git revert"}.`);
     return 0;
   } catch (error) {
     if (!(error instanceof PinError)) {

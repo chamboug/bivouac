@@ -316,8 +316,8 @@ function setSetupFrom(dir: string, address: string | undefined): void {
   writeFileSync(path, document.toString({ lineWidth: 0 }));
 }
 
-function commitAndPush(deps: InitDependencies, dir: string, message: string): void {
-  for (const args of [["add", "platform.yml"], ["commit", "--quiet", "-m", message], ["push", "--quiet", "origin", "HEAD:main"]]) {
+function commitAndPush(deps: InitDependencies, dir: string, message: string, file = "platform.yml"): void {
+  for (const args of [["add", file], ["commit", "--quiet", "-m", message], ["push", "--quiet", "origin", "HEAD:main"]]) {
     const done = deps.git(dir, args);
     if (done.status !== 0 && !(args[0] === "commit" && /nothing to commit/.test(done.stdout + done.stderr))) throw new InitError(`git ${args[0]} failed in ${dir}: ${done.stderr.trim().split("\n").pop() ?? ""}`);
   }
@@ -502,7 +502,12 @@ async function run(deps: InitDependencies, state: InitState): Promise<InitState>
   }
   // Last, since the token is checked on the repo's own workflow. Without it, nothing on the server is ever updated.
   await step(c, state, "updates", async () => {
-    if (configured(answers.dir, "updates")) return;
+    if (configured(answers.dir, "updates")) {
+      // Written by a run whose push failed: the server only has it once it is pushed.
+      commitAndPush(deps, answers.dir, "bivy configure updates", "secrets/platform.sops.yaml");
+      rmSync(deps.part(ask).config("updates-token"), { force: true });
+      return;
+    }
     await configurePart({
       ...deps.part(ask),
       sops: deps.sops,

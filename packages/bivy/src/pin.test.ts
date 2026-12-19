@@ -162,6 +162,8 @@ describe("bivy pin", () => {
     expect(file.text).toBe(PLATFORM.replace(OLD_LINE, `  image: ${image}`));
     expect(output).toContain(`was  ${OLD_RECONCILER} (held)`);
     expect(output).toMatch(/takes the next versions by itself/);
+    // A revert would not last: the next working day takes the version again.
+    expect(output).toMatch(/after it, bivy pin /);
     const freed = await run(fake, ["latest"], () => 0, PLATFORM.replace(OLD_LINE, `  image: ${image} # held by bivy pin`));
     expect(freed.file.text).toBe(file.text);
 
