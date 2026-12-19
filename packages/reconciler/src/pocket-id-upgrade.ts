@@ -90,11 +90,24 @@ export function isOlder(to: string, from: string): boolean {
 }
 
 /**
+ * Whether the record is an upgrade of this very container, cut short. Once the
+ * container is back on the image before, someone or something went back since:
+ * the record and its copy are from another time, and the upgrade starts afresh.
+ * A missing container after "undone" is the same upgrade too, stopped between
+ * putting the copy back and leaving for the previous version.
+ */
+export function cutShort(current: string | undefined, to: string, record: UpgradeRecord | undefined): boolean {
+  if (record?.to !== to) return false;
+  if (record.step === "undone") return current === undefined;
+  return (record.step === "started" || record.step === "restoring") && (current === undefined || current === to);
+}
+
+/**
  * Whether the images call for the steps above: `current` is what Pocket ID's
  * container runs (undefined without one), `to` what this version names.
  */
 export function upgradeNeeded(current: string | undefined, to: string, record: UpgradeRecord | undefined): boolean {
-  if (record?.to === to && (record.step === "started" || record.step === "restoring")) return true;
+  if (cutShort(current, to, record)) return true;
   return current !== undefined && current !== to && !isOlder(to, current);
 }
 
@@ -110,7 +123,8 @@ export function upgradeCutShort(stateDir: string, image: string): boolean {
 
 /** What to add to "Pocket ID does not start", when an upgrade may be the cause. */
 export function upgradeHint(image: string, record: UpgradeRecord | undefined): string {
-  if (!record || record.step !== "done") return "";
+  // "started" seen by another version: its first start was cut short for good, and it may have moved the database.
+  if (!record || !(record.step === "done" || (record.step === "started" && record.to !== image))) return "";
   const tag = (name: string) => name.replace(/@sha256:.*$/, "").replace(/^.*:/, "");
   if (record.to !== image) {
     return `. Its database was moved to ${tag(record.to)}, which ${tag(image)} may refuse. To bring back the copy taken before that: bivy restore pocket-id --pre-upgrade`;
@@ -123,7 +137,11 @@ export interface UpgradeContext {
   secrets: PlatformSecrets;
   /** Without backups configured, the copy stays on this server only. */
   plan?: BackupPlan;
-  /** The sign-in address answers "back in a few minutes", or Pocket ID again. */
+  /**
+   * The sign-in address answers "back in a few minutes", or Pocket ID again.
+   * Closing also brings Caddy to this version's image: one that does not start
+   * fails there, while nothing of Pocket ID has been touched.
+   */
   door: { close: () => Promise<void>; open: () => Promise<void> };
   /** Whether a previous reconciler is known: without one, nothing is put back by itself. */
   canGoBack: boolean;
@@ -138,7 +156,8 @@ export async function upgradePocketId(context: UpgradeContext, to: string, ensur
   const container = PLATFORM_CONTAINERS.pocketId;
   const now = (context.now ?? Date.now)();
   const earlier = readUpgrade(stateDir);
-  const resumed = earlier?.to === to && (earlier.step === "started" || earlier.step === "restoring") ? earlier : undefined;
+  const from = (await docker.inspectContainer(container))?.Config.Image;
+  const resumed = cutShort(from, to, earlier) ? earlier : undefined;
   if (earlier?.to === to && earlier.step === "no-copy" && now - earlier.startedAt < RETRY_AFTER && !context.canGoBack) {
     throw new Error(`Pocket ID was not upgraded: ${earlier.reason}. Tried again an hour after`);
   }
@@ -151,20 +170,20 @@ export async function upgradePocketId(context: UpgradeContext, to: string, ensur
     if (resumed) {
       record = resumed;
       log("pocket id upgrade resumed", { step: record.step, from: record.from, to });
+      if (record.step === "undone") throw undone(record);
       if (record.step === "restoring") {
         // The marker goes away once the copy is in place: only the previous version is missing then.
         if (interruptedRestore(stateDir, POCKET_ID_RESTORE)) await putBack(context, record);
         throw undone(record);
       }
     } else {
-      const from = (await docker.inspectContainer(container))?.Config.Image;
       if (!from) throw new Error(`${container} disappeared during the pass`);
       log("pocket id upgrade starting", { from, to });
       // Before anything is closed: a slow or failed download costs nobody their sign-in.
       if (!(await docker.imageExists(to))) await runtime.pull(to);
       record = { from, to, startedAt: now, step: "started" };
+      await context.door.close();
       try {
-        await context.door.close();
         const snapshot = await copy(context);
         if (snapshot) record.snapshot = snapshot;
       } catch (error) {

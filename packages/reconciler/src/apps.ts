@@ -1,7 +1,7 @@
 import { AUTH_SUBDOMAIN, PLATFORM_NETWORKS, appContainerName, envReferences, type AppManifest } from "@bivouacjs/core";
 import type { Runtime } from "./base.js";
 import { readAppRecord, writeAppRecord, type AppRecord } from "./app-record.js";
-import { createBody, ensureContainer, fingerprint, waitFor, type ContainerSpec } from "./containers.js";
+import { createBody, ensureContainer, fingerprint, waitFor, type ContainerSpec, type EnsureResult } from "./containers.js";
 import { appBeingRestored, interruptedRestore } from "./lock.js";
 import { PocketId } from "./pocket-id.js";
 import { MissingDatabaseError, ensureKnownDatabase } from "./known-databases.js";
@@ -145,8 +145,22 @@ export async function ensureApp(context: AppContext, app: AppManifest, platformA
   const wentBack = (entry: NonNullable<AppRecord["refused"]>) =>
     `the version ${entry.image} did not start (${entry.reason}): the previous one, ${entry.back}, is back until the manifest changes`;
 
-  const result = await ensure(refused?.back ?? app.image);
-  if (result === "left-stopped") {
+  // Set when Docker itself could not start the new image, now or in a pass cut short.
+  let notStarted: string | undefined;
+  let result: EnsureResult;
+  try {
+    result = await ensure(refused?.back ?? app.image);
+  } catch (error) {
+    const made = await docker.inspectContainer(container);
+    // Before that point (a failed download), the version that runs is untouched.
+    if (refused || made?.Config.Image !== app.image || made.State.Running) throw error;
+    notStarted = (error as Error).message;
+    result = "left-stopped";
+  }
+  const elsewhere = !refused && record.good !== undefined && record.good !== app.image;
+  if (result === "left-stopped" && elsewhere) notStarted ??= "Docker could not start it";
+  else if (result === "left-stopped") {
+    if (notStarted) return { name: app.name, routed: false, changes, failure: notStarted };
     return { name: app.name, routed: false, changes, failure: "failed its health check earlier: fix the image and change the manifest" };
   }
   if (result === "unchanged") {
@@ -156,6 +170,7 @@ export async function ensureApp(context: AppContext, app: AppManifest, platformA
     return { name: app.name, routed: true, changes };
   }
   try {
+    if (notStarted) throw new Error(notStarted);
     await healthy();
     if (refused) return { name: app.name, routed: true, changes, failure: wentBack(refused) };
     writeAppRecord(runtime.stateDir, app.name, { good: app.image });

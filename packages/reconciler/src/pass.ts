@@ -133,10 +133,8 @@ export async function runPass(config: PassConfig, runtime: Runtime, selfUpdater?
   const pocketId = upgradeCutShort(runtime.stateDir, PLATFORM_IMAGES.pocketId) ? undefined : pocketIdHeld(runtime.stateDir);
   // A test server never backs up: the repository is the real server's (D91).
   const backup = test ? undefined : backupPlan(instance.platform, instance.apps, secrets, config.backupRepository);
-  const auth = async (authClosed: boolean): Promise<void> => {
-    const { caddyfile } = generateCaddyfile(instance.platform, await runningApps(runtime, withStatusApp(instance.platform, instance.apps)), instance.sites, { authClosed });
-    await reloadCaddy(runtime, caddyfile);
-  };
+  const doorCaddyfile = async (authClosed: boolean): Promise<string> =>
+    generateCaddyfile(instance.platform, await runningApps(runtime, withStatusApp(instance.platform, instance.apps)), instance.sites, { authClosed }).caddyfile;
   const guard: PocketIdGuard = {
     hint: (image) => upgradeHint(image, readUpgrade(runtime.stateDir)),
     upgrade: async (image, ensure) => {
@@ -146,7 +144,7 @@ export async function runPass(config: PassConfig, runtime: Runtime, selfUpdater?
         runtime,
         secrets,
         ...(backup ? { plan: backup } : {}),
-        door: { close: () => auth(true), open: () => auth(false) },
+        door: { close: async () => ensureCaddy(runtime, await doorCaddyfile(true), changes), open: async () => reloadCaddy(runtime, await doorCaddyfile(false)) },
         canGoBack: selfUpdater?.previous() !== undefined,
         log: config.log ?? (() => undefined),
       }, image, ensure);
@@ -285,11 +283,19 @@ function writeCaddyfile(runtime: Runtime, caddyfile: string): { path: string; pr
 }
 
 async function applyCaddyfile(runtime: Runtime, path: string, previous: string | undefined): Promise<void> {
-  const reload = await runtime.docker.exec(PLATFORM_CONTAINERS.caddy, [
-    "caddy", "reload", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile",
-  ]);
+  // Whatever goes wrong, a timeout included, the file must not say what Caddy may not serve.
+  const putBack = () => previous !== undefined && writeIfChanged(path, previous);
+  let reload: Awaited<ReturnType<Runtime["docker"]["exec"]>>;
+  try {
+    reload = await runtime.docker.exec(PLATFORM_CONTAINERS.caddy, [
+      "caddy", "reload", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile",
+    ]);
+  } catch (error) {
+    putBack();
+    throw error;
+  }
   if (reload.exitCode !== 0) {
-    if (previous !== undefined) writeIfChanged(path, previous);
+    putBack();
     throw new Error(`Caddy refused the new Caddyfile: ${reload.stderr.trim().split("\n").pop()}`);
   }
 }

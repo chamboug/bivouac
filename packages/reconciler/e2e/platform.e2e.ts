@@ -17,6 +17,8 @@ import {
   DOMAIN,
   TEST_APP_IMAGE,
   BROKEN_APP_IMAGE,
+  UNSTARTABLE_APP_IMAGE,
+  RECONCILER_BAD_BOTH,
   buildImages,
   createPlatform,
   destroyPlatform,
@@ -530,6 +532,16 @@ describe("e1. a new version that does not start goes back to the previous one (D
     platform.commit({ "apps/biblio.yml": BIBLIO }, "fixed biblio");
     expect(runOnce(platform).status).toBe(0);
     expect(runOnce(platform).logs).toContainEqual(expect.objectContaining({ message: "pass unchanged", changes: [] }));
+  });
+
+  it("goes back too when Docker cannot even start the new one", () => {
+    platform.commit({ "apps/biblio.yml": manifest(UNSTARTABLE_APP_IMAGE) }, "a version with no such command");
+    const failed = runOnce(platform);
+    expect(failed.logs).toContainEqual(expect.objectContaining({ message: "app failed", app: "biblio", error: expect.stringMatching(/bivouac-test-app:unstartable did not start .*the previous one, bivouac-test-app:dev, is back/) }));
+    expect(image()).toBe(TEST_APP_IMAGE);
+    expect(throughCaddy(`biblio.${DOMAIN}`, "/api/health").status).toBe(200);
+    platform.commit({ "apps/biblio.yml": BIBLIO }, "fixed biblio");
+    expect(runOnce(platform).status).toBe(0);
   });
 
   it("with nothing that worked before, the app stays stopped", () => {
@@ -1230,6 +1242,19 @@ describe("k3. upgrading Pocket ID: a copy before, and going back if it does not 
     expect(pocketId().State.Running).toBe(true);
     expect(migrated()).toBe("0");
     expect(readStateFile(platform, "caddy/Caddyfile")).not.toContain("Back in a few minutes");
+    backToNormal();
+    expect(runOnce(platform).status).toBe(0);
+    expect(signIn()).toBe(200);
+  });
+
+  it("a Caddy that does not start in the same jump: found before Pocket ID is touched", () => {
+    const { Id, State } = pocketId() as ContainerState & { State: { StartedAt?: string } };
+    onTrial(RECONCILER_BAD_BOTH);
+    const loop = runLoopUntilExit(platform, RECONCILER_BAD_BOTH, { BIVOUAC_BACKUP_REPOSITORY: repository(), BIVOUAC_HEALTH_TIMEOUT: "20" }, 240);
+    expect(loop.status, JSON.stringify(loop.logs)).toBe(0);
+    expect(readStateFile(platform, STATE.refused)).toMatch(/bivouac-caddy/);
+    expect(pocketId().Id).toBe(Id);
+    expect((pocketId() as { State: { StartedAt?: string } }).State.StartedAt).toBe(State.StartedAt);
     backToNormal();
     expect(runOnce(platform).status).toBe(0);
     expect(signIn()).toBe(200);

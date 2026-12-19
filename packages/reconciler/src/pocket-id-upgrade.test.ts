@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { POCKET_ID_RESTORE, markInterrupted } from "./lock.js";
-import { UPGRADE_FILE, isOlder, upgradeCutShort, upgradeHint, upgradeNeeded, type UpgradeRecord } from "./pocket-id-upgrade.js";
+import { UPGRADE_FILE, cutShort, isOlder, upgradeCutShort, upgradeHint, upgradeNeeded, type UpgradeRecord } from "./pocket-id-upgrade.js";
 import { parsePocketIdRestoreArgs, preUpgradeSnapshot } from "./restore-pocket-id.js";
 
 const V2 = `ghcr.io/pocket-id/pocket-id:v2.19.2@sha256:${"a".repeat(64)}`;
@@ -47,9 +47,25 @@ describe("when Pocket ID needs a copy first (D115, part 5)", () => {
     expect(upgradeCutShort(root, V2)).toBe(false);
   });
 
+  it("starts afresh, with a new copy, once someone went back since: never an old copy over newer data", () => {
+    // The container is on the image before the upgrade again: needed, but not as the one cut short.
+    for (const step of ["started", "restoring", "undone"] as const) {
+      expect(upgradeNeeded(V2, V3, record(step))).toBe(true);
+      expect(cutShort(V2, V3, record(step))).toBe(false);
+    }
+    expect(cutShort(V3, V3, record("started"))).toBe(true);
+    expect(cutShort(undefined, V3, record("started"))).toBe(true);
+    // Undone, then stopped before leaving for the previous version: never the new image again.
+    expect(cutShort(undefined, V3, record("undone"))).toBe(true);
+    expect(upgradeNeeded(undefined, V3, record("undone"))).toBe(true);
+    expect(upgradeNeeded(V3, V3, record("undone"))).toBe(false);
+  });
+
   it("gives the command that goes back, only when an upgrade may be the cause", () => {
     expect(upgradeHint(V2, undefined)).toBe("");
     expect(upgradeHint(V2, record("undone"))).toBe("");
+    expect(upgradeHint(V3, record("started"))).toBe("");
+    expect(upgradeHint(V2, record("started"))).toMatch(/bivy restore pocket-id --pre-upgrade/);
     expect(upgradeHint(V2, record("done"))).toMatch(/moved to v3\.0\.1, which v2\.19\.2 may refuse.*bivy restore pocket-id --pre-upgrade/);
     expect(upgradeHint(V3, record("done"))).toMatch(/upgrade from v2\.19\.2.*bivy pin.*bivy restore pocket-id --pre-upgrade/);
   });

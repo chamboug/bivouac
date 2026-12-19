@@ -38,10 +38,14 @@ export const RECONCILER_NEW_POCKET_ID = "ghcr.io/example/bivouac-reconciler:sha-
 export const NEW_POCKET_ID = "ghcr.io/example/pocket-id:v9.0.0";
 /** One whose Pocket ID changes the database, then never becomes healthy. */
 export const RECONCILER_BAD_POCKET_ID = "ghcr.io/example/bivouac-reconciler:sha-e2ebad2";
+/** A new Pocket ID and a Caddy that does not start, in one jump. */
+export const RECONCILER_BAD_BOTH = "ghcr.io/example/bivouac-reconciler:sha-e2ebad3";
 export const BAD_POCKET_ID = "ghcr.io/example/pocket-id:v9.9.9";
 export const TEST_APP_IMAGE = "bivouac-test-app:dev";
 /** A version of the test app that never becomes healthy. */
 export const BROKEN_APP_IMAGE = "bivouac-test-app:broken";
+/** A version Docker cannot even start: its command does not exist. */
+export const UNSTARTABLE_APP_IMAGE = "bivouac-test-app:unstartable";
 /** The test app, standing in for the status page (only a `bivouac-status` image is accepted there). */
 export const STATUS_IMAGE = "ghcr.io/example/bivouac-status:sha-e2e0000";
 export const DOMAIN = "apps.bivouac.localhost";
@@ -86,6 +90,7 @@ export function buildImages(): void {
   docker("build", "--quiet", "--file", join(REPO_ROOT, "packages/reconciler/Dockerfile"), "--tag", RECONCILER_IMAGE, REPO_ROOT);
   docker("build", "--quiet", "--tag", TEST_APP_IMAGE, join(here, "test-app"));
   build(BROKEN_APP_IMAGE, `FROM ${TEST_APP_IMAGE}\nENV TEST_FAIL_HEALTH=1\nCMD ["sh", "-c", "echo broken on purpose; exec node /app/server.mjs"]\n`);
+  build(UNSTARTABLE_APP_IMAGE, `FROM ${TEST_APP_IMAGE}\nCMD ["/no/such/command"]\nENTRYPOINT []\n`);
   docker("tag", RECONCILER_IMAGE, RECONCILER_RUNNING);
   docker("tag", RECONCILER_IMAGE, RECONCILER_NEWER);
   docker("tag", TEST_APP_IMAGE, RECONCILER_BROKEN);
@@ -95,6 +100,8 @@ export function buildImages(): void {
   if (run("docker", ["image", "inspect", PLATFORM_IMAGES.pocketId]).status !== 0) docker("pull", "--quiet", PLATFORM_IMAGES.pocketId);
   docker("tag", PLATFORM_IMAGES.pocketId, NEW_POCKET_ID);
   reconcilerWith(RECONCILER_NEW_POCKET_ID, PLATFORM_IMAGES.pocketId, NEW_POCKET_ID);
+  const both = "packages/manifest/dist/platform.js";
+  build(RECONCILER_BAD_BOTH, `FROM ${RECONCILER_NEW_POCKET_ID}\nRUN grep -q '${PLATFORM_IMAGES.caddy}' ${both} && sed -i 's|${PLATFORM_IMAGES.caddy}|${TEST_APP_IMAGE}|' ${both}\n`);
   // The Postgres image is published for x86 only (D25), which a Mac has to be told.
   build(BAD_POCKET_ID, `FROM --platform=linux/amd64 ${PLATFORM_IMAGES.postgres}\nENTRYPOINT ["sh", "-c", "psql \\"$(cat /run/secrets/bivouac/db_connection_string)\\" -c 'CREATE TABLE IF NOT EXISTS public.migrated_by_new(step int)'; sleep 3600"]\n`);
   reconcilerWith(RECONCILER_BAD_POCKET_ID, PLATFORM_IMAGES.pocketId, BAD_POCKET_ID);

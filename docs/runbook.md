@@ -1258,7 +1258,9 @@ platform: read why before anything else.
   release notes and the container's logs (`bivy status`, then the status
   page's logs), fix in the monorepo, and the next release moves on its own.
   The same for a new Pocket ID that never started: its database is back as
-  it was just before (D115), and nothing is lost.
+  it was just before (D115), and nothing is lost. "no copy of its database
+  could be taken" means nothing was tried (often the backup storage not
+  answering): the next release tries again.
 - "A reconciler pass failed: bivouac-pocket-id … not healthy" some time
   after an update: Pocket ID had started, and broke later. Nothing goes back
   by itself: section 22.
