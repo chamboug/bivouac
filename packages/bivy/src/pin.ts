@@ -128,7 +128,7 @@ export async function resolveDigest(fetch: Fetch, owner: string, name: string, t
   return digest;
 }
 
-/** CI also tags each image `v1.0.<run number>` (D109), which Renovate can order. */
+/** A release (`npm run release:platform`, D115) has a `v1.0.<n>` tag too, which Renovate can order (D109). */
 const RELEASE_TAG = /^v(\d+)\.(\d+)\.(\d+)$/;
 /** Release tags looked at, newest first, before giving up: the one wanted is nearly always the newest. */
 const RELEASE_LOOKUPS = 20;
@@ -143,13 +143,8 @@ function compareReleases(a: string, b: string): number {
   return 0;
 }
 
-/**
- * The release tag CI pushed with the commit's tag: the `v<x.y.z>` tag whose
- * digest is the same. Undefined for a version published before D109.
- */
-export async function findReleaseTag(fetch: Fetch, owner: string, name: string, digest: string): Promise<string | undefined> {
-  const repository = `${owner}/${name}`;
-  const token = await pullToken(fetch, repository);
+/** Every tag of a repository on GHCR. */
+async function tagsOf(fetch: Fetch, token: string, repository: string): Promise<string[]> {
   const tags: string[] = [];
   let next: string | undefined = `https://ghcr.io/v2/${repository}/tags/list?n=1000`;
   for (let page = 0; next && page < 20; page++) {
@@ -162,7 +157,23 @@ export async function findReleaseTag(fetch: Fetch, owner: string, name: string, 
     if (following && following.origin !== "https://ghcr.io") throw new PinError(`GHCR pointed the next page of tags elsewhere (${following.origin}): nothing was changed.`);
     next = following?.href;
   }
-  const releases = tags.filter((tag) => RELEASE_TAG.test(tag)).sort(compareReleases).slice(0, RELEASE_LOOKUPS);
+  return tags;
+}
+
+/** Every tag of a package, read without any credential (`scripts/release-platform.ts`). */
+export async function listTags(fetch: Fetch, owner: string, name: string): Promise<string[]> {
+  const repository = `${owner}/${name}`;
+  return tagsOf(fetch, await pullToken(fetch, repository), repository);
+}
+
+/**
+ * The release tag of the same image: the `v<x.y.z>` tag whose digest is the
+ * same. Undefined for a commit that is not a release.
+ */
+export async function findReleaseTag(fetch: Fetch, owner: string, name: string, digest: string): Promise<string | undefined> {
+  const repository = `${owner}/${name}`;
+  const token = await pullToken(fetch, repository);
+  const releases = (await tagsOf(fetch, token, repository)).filter((tag) => RELEASE_TAG.test(tag)).sort(compareReleases).slice(0, RELEASE_LOOKUPS);
   for (const tag of releases) {
     if ((await manifestDigest(fetch, token, repository, tag)) === digest) return tag;
   }
@@ -212,7 +223,7 @@ export async function pin(dependencies: PinDependencies, part: string | undefine
     log(`  now  ${image}`);
     log("");
     if (!release) {
-      log(`! ${tag} has no release tag (v<x.y.z>, published from D109 on): Renovate cannot follow`);
+      log(`! ${tag} has no release tag (v<x.y.z>): it is not a release, and Renovate cannot follow`);
       log(`  this version, and leaves ${part}.image alone until a newer one is pinned.`);
     }
     log("Nothing is committed or pushed: the server moves once this change is on main.");

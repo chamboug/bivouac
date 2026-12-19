@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Monthly update of the base images the reconciler runs (D109). Only packages/manifest/src/platform.ts is watched: one grouped pull request from the 1st to the 3rd of the month (a run of Mend missed on a single day would cost a whole month), merged by Renovate when CI is green, on a weekday between 9:00 and 17:00 (Paris). Majors wait for the owner; Postgres majors are never proposed (D29).",
+  "description": "Monthly update of the base images the reconciler runs (D109). Only packages/manifest/src/platform.ts is watched: from the 1st to the 3rd of the month (a run of Mend missed on a single day would cost a whole month), one pull request for Caddy, Postgres and restic together and one for Pocket ID, merged by Renovate when CI is green, on a weekday between 9:00 and 17:00 (Paris). Majors wait for the owner; Postgres majors are never proposed (D29).",
   "enabledManagers": ["custom.regex"],
   "timezone": "Europe/Paris",
   "schedule": ["* * 1-3 * *"],
@@ -23,6 +23,11 @@
     {
       "matchManagers": ["custom.regex"],
       "groupName": "base images"
+    },
+    {
+      "description": "Pocket ID moves in a commit of its own: a release never brings a new Pocket ID together with a new Caddy or Postgres (D115), so there must be a commit to release between the two.",
+      "matchPackageNames": ["ghcr.io/pocket-id/pocket-id"],
+      "groupName": "Pocket ID"
     },
     {
       "description": "A major version waits for a session with the owner.",

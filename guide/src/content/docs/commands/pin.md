@@ -72,7 +72,7 @@ To go back to the previous version, write the `was` value back in place of the n
 |---|---|
 | <samp>'…' is not a commit: give its hash (at least 7 characters), as in git log.</samp> | Give the commit's hash, not a branch name or a version number. |
 | <samp>No sha-… for ghcr.io/…: CI has not published that commit (yet), or it is not a commit of main.</samp> | Versions are published a few minutes after a commit reaches `main`, once its checks pass. Wait for the green check on GitHub, or pick a commit of `main`. |
-| <samp>! sha-… has no release tag (v&lt;x.y.z&gt;, published from D109 on): Renovate cannot follow</samp> | A warning, not an error: the change is written. The commit is older than the monthly updates, so Renovate cannot update from it, and the monthly update stops until you pin a newer commit. |
+| <samp>! sha-… has no release tag (v&lt;x.y.z&gt;): it is not a release, and Renovate cannot follow</samp> | A warning, not an error: the change is written. The commit is published but is not a release, so Renovate cannot update from it, and the monthly update stops until you pin a commit that is a release. |
 | <samp>With the new version the instance is not valid (above): platform.yml is back as it was.</samp> | The checks of `bivy validate` failed with the new line; their message is just above. Nothing was changed. If the problem is not in the new line, fix it first, then run `bivy pin` again. |
 | <samp>platform.yml has no status block: …</samp> | The status page is not turned on in this instance: there is nothing to move. |
 | <samp>GHCR could not be reached (…): nothing was changed.</samp> | GHCR is GitHub's registry, where the versions are published. Check your internet connection and try again. |

@@ -1,0 +1,115 @@
+# Releases the platform when a `platform-v<x.y.z>` tag is pushed (D115). The
+# tag comes from `npm run release:platform`. Nothing is built: the images CI
+# published for that commit get the tag `v<x.y.z>`, same digest, and the
+# release joins `releases.json` on the `releases` branch, the list servers read.
+# A failed run can be rerun: it finishes what is missing and changes nothing else.
+name: Release the platform
+
+on:
+  push:
+    tags: ["platform-v*"]
+
+permissions:
+  contents: read
+
+# One release at a time, never cancelled between the images and the list.
+concurrency:
+  group: release-platform
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash # With pipefail, which the default shell does not have.
+
+jobs:
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      commit: ${{ steps.tag.outputs.commit }}
+      reconciler: ${{ steps.copy.outputs.reconciler }}
+      status: ${{ steps.copy.outputs.status }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The tag names a version and is on main
+        id: tag
+        run: |
+          version="${GITHUB_REF_NAME#platform-v}"
+          number='(0|[1-9][0-9]*)'
+          [[ "$version" =~ ^$number\.$number\.$number$ ]] || { echo "::error::$GITHUB_REF_NAME is not platform-v<x.y.z>"; exit 1; }
+          commit="$(git rev-parse 'HEAD^{commit}')"
+          git merge-base --is-ancestor "$commit" origin/main || { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      # CI publishes both images only once its tests passed on the commit.
+      - name: Give both images their version
+        id: copy
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.tag.outputs.version }}
+          COMMIT: ${{ steps.tag.outputs.commit }}
+        run: |
+          echo "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          .github/scripts/release-images.sh "ghcr.io/$GITHUB_REPOSITORY_OWNER" "$COMMIT" "$VERSION" | tee -a "$GITHUB_OUTPUT"
+
+  # Only this job may write to the repository. It installs nothing and runs no
+  # package's code: one script of this repository, with Node alone.
+  list:
+    needs: images
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Fetch the list, or start it the first time
+        run: |
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          list="$RUNNER_TEMP/releases"
+          # Read first, so that a network failure never looks like "no list yet".
+          branch="$(git ls-remote "$url" refs/heads/releases)"
+          if [ -n "$branch" ]; then
+            git clone --quiet --branch releases --single-branch "$url" "$list"
+          else
+            git init --quiet --initial-branch releases "$list"
+            git -C "$list" remote add origin "$url"
+            echo '{ "releases": [] }' > "$list/releases.json"
+          fi
+      - name: Add the release
+        env:
+          VERSION: ${{ needs.images.outputs.version }}
+          COMMIT: ${{ needs.images.outputs.commit }}
+          RECONCILER_DIGEST: ${{ needs.images.outputs.reconciler }}
+          STATUS_DIGEST: ${{ needs.images.outputs.status }}
+        run: node scripts/update-releases.ts "$RUNNER_TEMP/releases/releases.json"
+      # Never forced: if the branch moved meanwhile, the push is refused and a rerun starts from the new list.
+      - name: Publish the list
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.images.outputs.version }}
+        run: |
+          cd "$RUNNER_TEMP/releases"
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "$VERSION was already in the list." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git add releases.json
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit --quiet --message "Bivouac $VERSION"
+          # The token goes through the environment, never on a command line or in .git/config.
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader" \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 --wrap=0)" \
+            git push --quiet origin HEAD:refs/heads/releases
+          { echo "Bivouac $VERSION is released."; echo '```json'; cat releases.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

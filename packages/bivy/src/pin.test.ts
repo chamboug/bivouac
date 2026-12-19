@@ -154,7 +154,7 @@ describe("bivy pin", () => {
     expect(sent.every((origin) => origin === "https://ghcr.io")).toBe(true);
   });
 
-  it("keeps the commit's tag for a version published before release tags, and says Renovate cannot follow it", async () => {
+  it("keeps the commit's tag for a version that is not a release, and says Renovate cannot follow it", async () => {
     const fake = registry({ images: { "owner/bivouac-reconciler": { "sha-4a764e9": INDEX } } });
     const { code, file, output } = await run(fake, "reconciler", "4a764e9");
     expect(code).toBe(0);

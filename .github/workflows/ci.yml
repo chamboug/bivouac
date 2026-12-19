@@ -144,7 +144,9 @@ jobs:
 
   # Publishes the reconciler image after the tests pass on main, tagged with
   # the exact commit (`sha-<7 characters>`): servers name an exact version,
-  # never a moving tag, so a rollback is always possible (D21, D48).
+  # never a moving tag, so a rollback is always possible (D21, D48). Not a
+  # release: release-platform.yml gives `v<x.y.z>` to a commit chosen on
+  # purpose, without building it again (D115).
   publish-reconciler:
     needs: [test, e2e]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -162,22 +164,18 @@ jobs:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY_OWNER}/bivouac-reconciler:sha-${GITHUB_SHA::7}"
-          # Also v1.0.<run number>: a tag Renovate can order, for the instance
-          # repo (D109). The same run gives both images the same number.
-          release="ghcr.io/${GITHUB_REPOSITORY_OWNER}/bivouac-reconciler:v1.0.${GITHUB_RUN_NUMBER}"
           echo "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           docker build --file packages/reconciler/Dockerfile \
             --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
             --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
             --label "org.opencontainers.image.licenses=MIT" \
-            --tag "$image" --tag "$release" .
+            --tag "$image" .
           docker push "$image"
-          docker push "$release"
           # The digest this run pushed, to compare with the one written in platform.yml (D61):
           # a tag can be pushed again by someone else, a digest cannot change.
           # Read as the runbook does (D61): the top-level digest the registry serves for this tag.
           digest="$(docker buildx imagetools inspect "$image" --format '{{json .Manifest.Digest}}' | tr -d '"')"
-          echo "Published $image and $release" >> "$GITHUB_STEP_SUMMARY"
+          echo "Published $image" >> "$GITHUB_STEP_SUMMARY"
           echo "Digest: \`$digest\`" >> "$GITHUB_STEP_SUMMARY"
 
   # Publishes the status page image after the tests pass on main, like the
@@ -200,17 +198,13 @@ jobs:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY_OWNER}/bivouac-status:sha-${GITHUB_SHA::7}"
-          # Also v1.0.<run number>: a tag Renovate can order, for the instance
-          # repo (D109). The same run gives both images the same number.
-          release="ghcr.io/${GITHUB_REPOSITORY_OWNER}/bivouac-status:v1.0.${GITHUB_RUN_NUMBER}"
           echo "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           docker build --file status-page/Dockerfile \
             --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
             --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
             --label "org.opencontainers.image.licenses=MIT" \
-            --tag "$image" --tag "$release" .
+            --tag "$image" .
           docker push "$image"
-          docker push "$release"
           digest="$(docker buildx imagetools inspect "$image" --format '{{json .Manifest.Digest}}' | tr -d '"')"
-          echo "Published $image and $release" >> "$GITHUB_STEP_SUMMARY"
+          echo "Published $image" >> "$GITHUB_STEP_SUMMARY"
           echo "Digest: \`$digest\`" >> "$GITHUB_STEP_SUMMARY"

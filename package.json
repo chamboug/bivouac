@@ -18,7 +18,8 @@
     "test:e2e": "vitest run --config vitest.e2e.config.ts",
     "platform:up": "node packages/reconciler/e2e/cli.ts up",
     "platform:down": "node packages/reconciler/e2e/cli.ts down",
-    "release": "node scripts/release.ts"
+    "release": "node scripts/release.ts",
+    "release:platform": "tsc -b packages/bivy && node scripts/release-platform.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
