@@ -329,6 +329,8 @@ const RESTORE_CONTAINER = "bivouac-restore-test";
 export const RESTORE_APP_CONTAINERS = ["bivouac-restore-app-read", "bivouac-restore-app", "bivouac-restore-app-dump", "bivouac-restore-app-load", "bivouac-restore-app-files"];
 /** The one-off containers of a rebuild's restore (rebuild.ts). */
 export const REBUILD_CONTAINERS = ["bivouac-rebuild-read", "bivouac-rebuild-restic", "bivouac-rebuild-load"];
+/** The one-off containers of an upgrade of Pocket ID (pocket-id-upgrade.ts). */
+export const UPGRADE_CONTAINERS = ["bivouac-upgrade-dump", "bivouac-upgrade-restic", "bivouac-upgrade-load"] as const;
 const RESTORE_STUCK_AFTER = 3 * HOUR;
 const USER_TABLES = "SELECT count(*) AS count FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog', 'information_schema')";
 export const POCKET_ID_USERS = "SELECT count(*) AS count FROM public.users";
@@ -627,7 +629,7 @@ export class BackupScheduler {
     // A backup asked for now that a restart cut short: said, never started again on its own.
     const request = readBackupRequest(runtime.stateDir);
     if (request?.status === "running") writeBackupRequest(runtime.stateDir, { ...request, status: "failed", finishedAt: this.now(), error: "it was interrupted by a restart of the reconciler" });
-    for (const name of [CONTAINER, `${CONTAINER}-dump`, RESTORE_CONTAINER, ...RESTORE_APP_CONTAINERS, ...REBUILD_CONTAINERS]) {
+    for (const name of [CONTAINER, `${CONTAINER}-dump`, RESTORE_CONTAINER, ...RESTORE_APP_CONTAINERS, ...REBUILD_CONTAINERS, ...UPGRADE_CONTAINERS]) {
       await runtime.docker.removeContainer(name, { anonymousVolumes: true });
     }
     for (const leftover of ["dumps", "restore-test", "restore-app"]) rmSync(join(runtime.stateDir, "backup", leftover), { recursive: true, force: true });

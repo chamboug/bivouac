@@ -2,11 +2,13 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   PLATFORM_CONTAINERS,
+  appContainerName,
   PLATFORM_IMAGES,
   CADDY_INTERNAL_ADDRESS,
   PLATFORM_NETWORKS,
   generateCaddyfile,
   loadInstance,
+  type AppManifest,
   type Instance,
   type ValidationError,
   API_PORT,
@@ -17,7 +19,7 @@ import { saveAlertCredentials } from "./alerts.js";
 import { apiToken } from "./api.js";
 import { ensureApp, type AppResult } from "./apps.js";
 import { backupPlan, type BackupPlan } from "./backup.js";
-import { ensureBase, ensureService, pocketIdUrl, postgresServer, writeIfChanged, type Runtime } from "./base.js";
+import { ensureBase, ensureService, pocketIdUrl, postgresServer, writeIfChanged, type PocketIdGuard, type Runtime } from "./base.js";
 import { syncRepository, type GitSource } from "./git.js";
 import { PocketId } from "./pocket-id.js";
 import { PLATFORM_SECRETS_FILE, decryptSecrets } from "./secrets.js";
@@ -26,6 +28,7 @@ import { sshKeysProblem, writeSshKeys } from "./ssh-keys.js";
 import { isReachable } from "./metadata-check.js";
 import { readRebuildState, type RebuildState } from "./rebuild.js";
 import { pocketIdHeld } from "./lock.js";
+import { readUpgrade, upgradeCutShort, upgradeHint, upgradeNeeded, upgradePocketId } from "./pocket-id-upgrade.js";
 
 export interface PassConfig {
   source: GitSource;
@@ -37,6 +40,7 @@ export interface PassConfig {
   backupRepository?: string;
   /** Placed by `bivy rebuild` (D91); absent on a server that is not being rebuilt. */
   rebuildMarker: string;
+  log?: (message: string, fields?: Record<string, unknown>) => void;
 }
 
 export type Prepared =
@@ -123,9 +127,34 @@ export async function runPass(config: PassConfig, runtime: Runtime, selfUpdater?
     alertsProblem = `the alert credentials could not be saved: ${(error as Error).message}`;
   }
   // Stopped on purpose by a restore of its database (restore-pocket-id): left alone meanwhile.
-  const pocketId = pocketIdHeld(runtime.stateDir);
+  const pocketId = upgradeCutShort(runtime.stateDir, PLATFORM_IMAGES.pocketId) ? undefined : pocketIdHeld(runtime.stateDir);
+  // A test server never backs up: the repository is the real server's (D91).
+  const backup = test ? undefined : backupPlan(instance.platform, instance.apps, secrets, config.backupRepository);
+  const auth = async (authClosed: boolean): Promise<void> => {
+    const { caddyfile } = generateCaddyfile(instance.platform, await runningApps(runtime, withStatusApp(instance.platform, instance.apps)), instance.sites, { authClosed });
+    await reloadCaddy(runtime, caddyfile);
+  };
+  const guard: PocketIdGuard = {
+    hint: (image) => upgradeHint(image, readUpgrade(runtime.stateDir)),
+    upgrade: async (image, ensure) => {
+      const current = (await runtime.docker.inspectContainer(PLATFORM_CONTAINERS.pocketId))?.Config.Image;
+      if (!upgradeNeeded(current, image, readUpgrade(runtime.stateDir))) return undefined;
+      return upgradePocketId({
+        runtime,
+        secrets,
+        ...(backup ? { plan: backup } : {}),
+        door: { close: () => auth(true), open: () => auth(false) },
+        canGoBack: selfUpdater?.previous() !== undefined,
+        log: config.log ?? (() => undefined),
+      }, image, ensure);
+    },
+  };
   // A test server sends no mail: it is a copy of the platform, not the platform.
-  await ensureBase(runtime, secrets, domain, test ? undefined : instance.platform.mail, changes, { postgresOnly: rebuild?.waiting === true || pocketId !== undefined });
+  await ensureBase(runtime, secrets, domain, test ? undefined : instance.platform.mail, changes, {
+    postgresOnly: rebuild?.waiting === true || pocketId !== undefined,
+    // A test server is a copy, thrown away: it upgrades nothing and writes no backup.
+    ...(test ? {} : { pocketId: guard }),
+  });
   if (rebuild?.waiting) {
     // Nothing else until restore-platform has brought the data back: no
     // Pocket ID, no app, no Caddy, no backup.
@@ -137,9 +166,8 @@ export async function runPass(config: PassConfig, runtime: Runtime, selfUpdater?
     // backup still runs.
     const failures = await platformChecks(runtime, alertsProblem);
     if (pocketId === "interrupted") {
-      failures.push({ app: "(platform)", message: "a restore of Pocket ID's database was interrupted: Pocket ID stays stopped until it is restored again (runbook section 22)" });
+      failures.push({ app: "(platform)", message: "a restore of Pocket ID's database was interrupted: Pocket ID stays stopped until: bivy restore pocket-id (runbook section 22)" });
     }
-    const backup = test ? undefined : backupPlan(instance.platform, instance.apps, secrets, config.backupRepository);
     return { status: changes.length > 0 ? "applied" : "unchanged", commit, changes, failures, ...(backup ? { backup } : {}), ...(rebuild ? { rebuild } : {}), apiToken: apiToken(secrets), pocketIdHeld: true };
   }
 
@@ -188,8 +216,6 @@ export async function runPass(config: PassConfig, runtime: Runtime, selfUpdater?
   if (instance.platform.backup && !secrets.backup) {
     failures.push({ app: "(platform)", message: "platform.yml names a backup destination, but 'backup' is missing from the secrets file" });
   }
-  // A test server never backs up: the repository is the real server's (D91).
-  const backup = test ? undefined : backupPlan(instance.platform, instance.apps, secrets, config.backupRepository);
   return {
     status: changes.length > 0 ? "applied" : "unchanged",
     commit,
@@ -226,9 +252,7 @@ async function platformChecks(runtime: Runtime, alertsProblem: string | undefine
  */
 async function ensureCaddy(runtime: Runtime, caddyfile: string, changes: string[]): Promise<void> {
   const directory = join(runtime.stateDir, "caddy");
-  const path = join(directory, "Caddyfile");
-  const previous = existsSync(path) ? readFileSync(path, "utf8") : undefined;
-  const changed = writeIfChanged(path, caddyfile);
+  const { path, previous, changed } = writeCaddyfile(runtime, caddyfile);
   if (changed) changes.push("Caddyfile");
   const result = await ensureService(runtime, changes, {
     name: PLATFORM_CONTAINERS.caddy,
@@ -246,13 +270,37 @@ async function ensureCaddy(runtime: Runtime, caddyfile: string, changes: string[
     // the admin API does not listen (observed on caddy:2.11.9).
     healthCheck: { test: ["wget", "-qO-", "http://127.0.0.1:2019/config/"], intervalSeconds: 30, startPeriodSeconds: 30 },
   });
-  if (changed && result === "unchanged") {
-    const reload = await runtime.docker.exec(PLATFORM_CONTAINERS.caddy, [
-      "caddy", "reload", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile",
-    ]);
-    if (reload.exitCode !== 0) {
-      if (previous !== undefined) writeIfChanged(path, previous);
-      throw new Error(`Caddy refused the new Caddyfile: ${reload.stderr.trim().split("\n").pop()}`);
-    }
+  if (changed && result === "unchanged") await applyCaddyfile(runtime, path, previous);
+}
+
+function writeCaddyfile(runtime: Runtime, caddyfile: string): { path: string; previous: string | undefined; changed: boolean } {
+  const path = join(runtime.stateDir, "caddy", "Caddyfile");
+  const previous = existsSync(path) ? readFileSync(path, "utf8") : undefined;
+  return { path, previous, changed: writeIfChanged(path, caddyfile) };
+}
+
+async function applyCaddyfile(runtime: Runtime, path: string, previous: string | undefined): Promise<void> {
+  const reload = await runtime.docker.exec(PLATFORM_CONTAINERS.caddy, [
+    "caddy", "reload", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile",
+  ]);
+  if (reload.exitCode !== 0) {
+    if (previous !== undefined) writeIfChanged(path, previous);
+    throw new Error(`Caddy refused the new Caddyfile: ${reload.stderr.trim().split("\n").pop()}`);
   }
+}
+
+/** Another Caddyfile for the Caddy that runs, in the middle of a pass. Without one, nobody can come in anyway. */
+async function reloadCaddy(runtime: Runtime, caddyfile: string): Promise<void> {
+  const { path, previous, changed } = writeCaddyfile(runtime, caddyfile);
+  if (!changed || !(await runtime.docker.inspectContainer(PLATFORM_CONTAINERS.caddy))?.State.Running) return;
+  await applyCaddyfile(runtime, path, previous);
+}
+
+/** The apps Caddy should keep serving in the middle of a pass: those that run (a failed one is stopped, D21). */
+async function runningApps(runtime: Runtime, apps: AppManifest[]): Promise<AppManifest[]> {
+  const running: AppManifest[] = [];
+  for (const app of apps) {
+    if ((await runtime.docker.inspectContainer(appContainerName(app.name)))?.State.Running) running.push(app);
+  }
+  return running;
 }

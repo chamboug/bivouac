@@ -44,7 +44,7 @@ export function generateCaddyfile(
   platform: PlatformConfig,
   apps: AppManifest[],
   sites: SiteManifest[],
-  options: { localCerts?: boolean } = {},
+  options: { localCerts?: boolean; authClosed?: boolean } = {},
 ): CaddyfileResult {
   const errors: ValidationError[] = [];
   const blocks: string[] = [
@@ -57,7 +57,7 @@ export function generateCaddyfile(
       // certificates come from Caddy's own authority, never Let's Encrypt.
       ...(options.localCerts ? ["local_certs"] : []),
     ]),
-    authBlock(platform),
+    options.authClosed ? closedAuthBlock(platform) : authBlock(platform),
   ];
 
   for (const app of apps) {
@@ -101,6 +101,24 @@ function authBlock(platform: PlatformConfig): string {
     "respond @setup 403",
     ...SECURITY_HEADERS,
     `reverse_proxy ${upstream}`,
+  ]);
+}
+
+/**
+ * The sign-in address while Pocket ID is being upgraded (D115, part 5):
+ * nobody may add an account or a passkey that a return would lose.
+ */
+function closedAuthBlock(platform: PlatformConfig): string {
+  const page =
+    '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Back in a few minutes</title>' +
+    "<style>body{font:1.1rem/1.5 system-ui;display:grid;place-content:center;min-height:90vh;text-align:center;color-scheme:light dark}</style>" +
+    "<h1>Back in a few minutes</h1><p>Sign-in is being updated. Please try again shortly.</p>";
+  return block(`${AUTH_SUBDOMAIN}.${platform.domain}`, [
+    ...SECURITY_HEADERS,
+    'header Content-Type "text/html; charset=utf-8"',
+    "header Retry-After 120",
+    "header Cache-Control no-store",
+    `respond \`${page}\` 503`,
   ]);
 }
 

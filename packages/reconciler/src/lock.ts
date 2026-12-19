@@ -4,12 +4,13 @@ import { PLATFORM_CONTAINERS } from "@bivouacjs/core";
 
 /**
  * One job at a time touches the backups: the nightly backup (with its
- * clean-up and restore test) or the restore of one app. They run in
+ * clean-up and restore test), the restore of one app, or the copy and the
+ * upgrade of Pocket ID (pocket-id-upgrade.ts). They run in
  * different processes (the restore through `docker exec`), so the lock is a
  * file created only if it does not exist yet.
  */
 export interface JobLock {
-  job: "backup" | "restore";
+  job: "backup" | "restore" | "pocket-id upgrade";
   /**
    * For a restore: the app being restored, which passes leave alone meanwhile;
    * Pocket ID's container name for a restore of Pocket ID (no app can be named

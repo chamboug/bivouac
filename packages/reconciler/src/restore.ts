@@ -42,6 +42,10 @@ const [READ_CONTAINER, RESTIC_CONTAINER, DUMP_CONTAINER, LOAD_CONTAINER, FILES_C
   "bivouac-restore-app-files",
 ] as const;
 export const PRE_RESTORE_TAG = "pre-restore";
+/** The copy of Pocket ID's database taken before its image changes (pocket-id-upgrade.ts). */
+export const PRE_UPGRADE_TAG = "pre-upgrade";
+/** On every copy that holds Pocket ID's database alone. */
+export const POCKET_ID_TAG = "platform:pocket-id";
 
 export interface RestoreOptions {
   app: string;

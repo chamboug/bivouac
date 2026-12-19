@@ -43,6 +43,8 @@ import type { Docker } from "./docker.js";
 export const IMAGE_ENV_FILE = join("reconciler", "image.env");
 /** The version on trial and the one it replaced, written before `image.env`. */
 export const TRIAL_FILE = join("reconciler", "trial.env");
+/** The version the running one replaced, kept once the trial is over: an upgrade of Pocket ID may end later (D115). */
+export const PREVIOUS_FILE = join("reconciler", "previous.env");
 /** Starts of the version on trial, counted by the host script. */
 export const TRIAL_STARTS_FILE = join("reconciler", "trial.starts");
 /** A version the host script rolled back from, written by that script. */
@@ -175,6 +177,7 @@ export class SelfUpdater {
     const unproven = envValue(trialFile, "BIVOUAC_TRIAL_IMAGE") === current;
     const previous = (unproven && envValue(trialFile, "BIVOUAC_PREVIOUS_IMAGE")) || current;
     rmSync(join(stateDir, TRIAL_STARTS_FILE), { force: true });
+    writeIfChanged(join(stateDir, PREVIOUS_FILE), `BIVOUAC_IMAGE=${desired}\nBIVOUAC_PREVIOUS_IMAGE=${previous}\n`, 0o600);
     writeIfChanged(trialFile, `BIVOUAC_TRIAL_IMAGE=${desired}\nBIVOUAC_PREVIOUS_IMAGE=${previous}\n`, 0o600);
     writeIfChanged(join(stateDir, IMAGE_ENV_FILE), `BIVOUAC_RECONCILER_IMAGE=${desired}\n`, 0o600);
     return desired;
@@ -226,15 +229,16 @@ export class SelfUpdater {
    * changed did not become healthy. On trial, it goes back to the version it
    * replaced and returns it: the caller must then exit so systemd starts that
    * one. Once proven, or with nothing to go back to, it returns undefined:
-   * the alert reports the failure, as for any pass (D45).
+   * the alert reports the failure, as for any pass (D45). An upgrade of
+   * Pocket ID that was undone goes back even past the trial (`proven`): a
+   * first pass cut short by GitHub ends the trial before Pocket ID's turn.
    */
-  rollBack(reason: string): string | undefined {
+  rollBack(reason: string, options: { proven?: boolean } = {}): string | undefined {
     const { stateDir, current, log } = this.options;
     const trialFile = join(stateDir, TRIAL_FILE);
-    if (!this.onTrial()) return undefined;
-    const previous = envValue(trialFile, "BIVOUAC_PREVIOUS_IMAGE");
-    if (!previous || previous === current) return undefined;
-    const oneLine = reason.replace(/\s+/g, " ").slice(0, 300);
+    const previous = options.proven ? this.previous() : this.trialPrevious();
+    if (!previous) return undefined;
+    const oneLine = reason.replace(/\s+/g, " ").slice(0, 600);
     // The refused version first: the previous one must never start without knowing why.
     writeIfChanged(join(stateDir, REFUSED_FILE), `BIVOUAC_REFUSED_IMAGE=${current}\nBIVOUAC_REFUSED_REASON=${oneLine}\n`, 0o600);
     writeIfChanged(join(stateDir, IMAGE_ENV_FILE), `BIVOUAC_RECONCILER_IMAGE=${previous}\n`, 0o600);
@@ -242,6 +246,18 @@ export class SelfUpdater {
     rmSync(join(stateDir, TRIAL_STARTS_FILE), { force: true });
     log("new reconciler version failed its first pass: going back", { current, previous, reason: oneLine });
     return previous;
+  }
+
+  private trialPrevious(): string | undefined {
+    const previous = this.onTrial() ? envValue(join(this.options.stateDir, TRIAL_FILE), "BIVOUAC_PREVIOUS_IMAGE") : undefined;
+    return previous === this.options.current ? undefined : previous;
+  }
+
+  /** The version the running one replaced on this server, on trial or not. */
+  previous(): string | undefined {
+    const path = join(this.options.stateDir, PREVIOUS_FILE);
+    const kept = envValue(path, "BIVOUAC_IMAGE") === this.options.current ? envValue(path, "BIVOUAC_PREVIOUS_IMAGE") : undefined;
+    return this.trialPrevious() ?? (kept === this.options.current ? undefined : kept);
   }
 
   /** When the running version was built (its image's `Created`), for `observation`. */

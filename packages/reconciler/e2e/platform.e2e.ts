@@ -29,6 +29,11 @@ import {
   RECONCILER_BAD_CADDY,
   RECONCILER_BROKEN,
   RECONCILER_NEWER,
+  RECONCILER_NEW_POCKET_ID,
+  NEW_POCKET_ID,
+  RECONCILER_BAD_POCKET_ID,
+  startLoop,
+  waitLoop,
   RECONCILER_RUNNING,
   STATUS_IMAGE,
   startIdleReconciler,
@@ -1102,6 +1107,179 @@ describe("k2. restoring Pocket ID's database (runbook section 22, D110)", () => 
     expect(migratedSince()).toBe("1");
     expect(state("bivouac-pocket-id").Health?.Status).toBe("healthy");
     expect(pocketId("DROP TABLE public.migrated_since").stderr).toBe("");
+  });
+});
+
+describe("k3. upgrading Pocket ID: a copy before, and going back if it does not start (D115, part 5)", () => {
+  const repository = () => `${platform.state}/restic-repo`;
+  const restic = (...args: string[]) =>
+    docker("run", "--rm", "--env", `RESTIC_PASSWORD=${RESTIC_PASSWORD}`, "--env", "RESTIC_REPOSITORY=/repo", "--volume", `${repository()}:/repo`, PLATFORM_IMAGES.restic, ...args);
+  const superuser = (database: string, sql: string) => psql("postgres", derive(platform.masterSecret, "postgres:superuser"), database, sql).stdout.trim();
+  const users = () => superuser("bivouac_pocket_id", "SELECT string_agg(id::text, ',' ORDER BY id) FROM public.users");
+  const migrated = () => superuser("bivouac_pocket_id", "SELECT count(*) FROM pg_catalog.pg_tables WHERE tablename = 'migrated_by_new'");
+  const pocketId = () => inspect<ContainerState & { Config: { Image: string } }>("bivouac-pocket-id");
+  const preUpgrade = () => JSON.parse(restic("snapshots", "--tag", "pre-upgrade", "--json")) as { tags: string[]; short_id: string }[];
+  const signIn = () => throughCaddy(`auth.${DOMAIN}`, "/.well-known/openid-configuration").status;
+  const STATE = { image: "reconciler/image.env", trial: "reconciler/trial.env", refused: "reconciler/refused.env" };
+  const onTrial = (image: string) => {
+    // The image line only: platform.yml keeps its backup destination.
+    const current = readFileSync(join(platform.repo, "platform.yml"), "utf8");
+    platform.commit({ "platform.yml": current.replace(/^  image: .*bivouac-reconciler:.*$/m, `  image: ${image}`) }, "a version with another Pocket ID");
+    writeStateFile(platform, STATE.trial, `BIVOUAC_TRIAL_IMAGE=${image}\nBIVOUAC_PREVIOUS_IMAGE=${RECONCILER_RUNNING}\n`);
+  };
+  const backToNormal = () => {
+    onTrial(RECONCILER_RUNNING);
+    for (const file of Object.values(STATE)) removeStateFile(platform, file);
+  };
+  let before = "";
+
+  beforeAll(() => {
+    before = users();
+    expect(before).not.toBe("");
+    expect(signIn()).toBe(200);
+  });
+
+  it("without a copy there is no upgrade: the old Pocket ID starts again and the version goes back", () => {
+    onTrial(RECONCILER_BAD_POCKET_ID);
+    const loop = runLoopUntilExit(platform, RECONCILER_BAD_POCKET_ID, { BIVOUAC_BACKUP_REPOSITORY: "/proc/nonexistent/repo" }, 240);
+    expect(loop.status, JSON.stringify(loop.logs)).toBe(0);
+    expect(readStateFile(platform, STATE.refused)).toMatch(/BIVOUAC_REFUSED_REASON=Pocket ID was not upgraded: no copy of its database/);
+    expect(readStateFile(platform, STATE.image)).toBe(`BIVOUAC_RECONCILER_IMAGE=${RECONCILER_RUNNING}\n`);
+    expect(pocketId().Config.Image).toBe(PLATFORM_IMAGES.pocketId);
+    expect(pocketId().State.Running).toBe(true);
+    expect(migrated()).toBe("0");
+    expect(readStateFile(platform, "caddy/Caddyfile")).not.toContain("Back in a few minutes");
+    backToNormal();
+    expect(runOnce(platform).status).toBe(0);
+    expect(signIn()).toBe(200);
+  });
+
+  it("a new Pocket ID that never starts: the door closes, the copy comes back, then the previous version", () => {
+    onTrial(RECONCILER_BAD_POCKET_ID);
+    startLoop(platform, RECONCILER_BAD_POCKET_ID, { BIVOUAC_BACKUP_REPOSITORY: repository(), BIVOUAC_HEALTH_TIMEOUT: "20" });
+    const deadline = Date.now() + 120_000;
+    while (migrated() !== "1" && Date.now() < deadline) run("sleep", ["1"]);
+    expect(migrated()).toBe("1");
+    const door = throughCaddy(`auth.${DOMAIN}`, "/login", "GET", [], true);
+    expect(door.status).toBe(503);
+    expect(door.body).toMatch(/retry-after: 120/i);
+    expect(door.body).toContain("Back in a few minutes");
+    expect(throughCaddy(`recettes.${DOMAIN}`, "/api/health").status).toBe(200);
+
+    const loop = waitLoop(240);
+    expect(loop.status, JSON.stringify(loop.logs)).toBe(0);
+    expect(loop.logs.map((line) => line.message)).toEqual(expect.arrayContaining(["pocket id copied", "pocket id's copy put back", "new reconciler version failed its first pass: going back"]));
+    expect(migrated()).toBe("0");
+    expect(users()).toBe(before);
+    expect(readStateFile(platform, "backup/restore-interrupted-bivouac-pocket-id.json")).toBeUndefined();
+    expect(readStateFile(platform, STATE.image)).toBe(`BIVOUAC_RECONCILER_IMAGE=${RECONCILER_RUNNING}\n`);
+
+    // The previous version, as systemd starts it: its Pocket ID, the door, and why.
+    const back = runOnce(platform);
+    expect(back.logs).toContainEqual(expect.objectContaining({ message: "a new reconciler version failed its trial: rolled back", reason: expect.stringMatching(/the new Pocket ID did not start, and its database was put back/) }));
+    expect(pocketId().Config.Image).toBe(PLATFORM_IMAGES.pocketId);
+    expect(pocketId().State.Health?.Status).toBe("healthy");
+    expect(signIn()).toBe(200);
+    expect(preUpgrade().at(-1)?.tags).toEqual(expect.arrayContaining(["pre-upgrade", "platform:pocket-id"]));
+    backToNormal();
+    expect(runOnce(platform).status).toBe(0);
+  });
+
+  it("cut short while putting the copy back, it carries on at the next start", () => {
+    // As a power cut leaves it: the new image's database, the dump, the record and the marker.
+    onTrial(RECONCILER_BAD_POCKET_ID);
+    startLoop(platform, RECONCILER_BAD_POCKET_ID, { BIVOUAC_BACKUP_REPOSITORY: repository(), BIVOUAC_HEALTH_TIMEOUT: "20" });
+    const deadline = Date.now() + 120_000;
+    while (migrated() !== "1" && Date.now() < deadline) run("sleep", ["1"]);
+    docker("kill", "bivouac-reconciler");
+    run("docker", ["rm", "--force", "bivouac-reconciler"]);
+    const record = JSON.parse(readStateFile(platform, "pocket-id/upgrade.json") ?? "{}") as { step: string };
+    expect(record.step).toBe("started");
+    writeStateFile(platform, "pocket-id/upgrade.json", JSON.stringify({ ...record, step: "restoring", reason: "still unhealthy" }));
+    writeStateFile(platform, "backup/restore-interrupted-bivouac-pocket-id.json", JSON.stringify({ job: "restore", app: "bivouac-pocket-id", startedAt: 1 }));
+    // Another version holds Pocket ID stopped rather than start its own on that database.
+    docker("stop", "bivouac-pocket-id");
+    const other = runOnce(platform);
+    expect(JSON.stringify(other.logs)).toContain("a restore of Pocket ID's database was interrupted");
+    expect(pocketId().State.Running).toBe(false);
+
+    const loop = runLoopUntilExit(platform, RECONCILER_BAD_POCKET_ID, { BIVOUAC_BACKUP_REPOSITORY: repository() }, 240);
+    expect(loop.status, JSON.stringify(loop.logs)).toBe(0);
+    expect(migrated()).toBe("0");
+    expect(users()).toBe(before);
+    backToNormal();
+    expect(runOnce(platform).status).toBe(0);
+    expect(signIn()).toBe(200);
+  });
+
+  it("a new Pocket ID that works: copied, upgraded, the door open again, in one pass", () => {
+    const copies = preUpgrade().length;
+    onTrial(RECONCILER_NEW_POCKET_ID);
+    const pass = runOnce(platform, { image: RECONCILER_NEW_POCKET_ID, env: { BIVOUAC_BACKUP_REPOSITORY: repository() } });
+    expect(pass.status, JSON.stringify(pass.logs)).toBe(0);
+    expect(pass.logs).toContainEqual(expect.objectContaining({ message: "pocket id upgraded" }));
+    expect(pocketId().Config.Image).toBe(NEW_POCKET_ID);
+    expect(users()).toBe(before);
+    expect(signIn()).toBe(200);
+    expect(preUpgrade()).toHaveLength(copies + 1);
+    // The dump does not stay on the disk, and a second pass has nothing to do.
+    expect(readStateFile(platform, "pocket-id/pre-upgrade/bivouac_pocket_id.dump")).toBeUndefined();
+    expect(changesOf(runOnce(platform, { image: RECONCILER_NEW_POCKET_ID }))).toEqual([]);
+  });
+
+  it("going back by hand afterwards: the earlier version, then the copy from before the upgrade", () => {
+    backToNormal();
+    expect(runOnce(platform).status).toBe(0);
+    expect(pocketId().Config.Image).toBe(PLATFORM_IMAGES.pocketId);
+    const restored = runOnce(platform, { command: "restore-pocket-id", args: ["--pre-upgrade", "--yes"], env: { BIVOUAC_BACKUP_REPOSITORY: repository() } });
+    expect(restored.status, JSON.stringify(restored.logs)).toBe(0);
+    expect(restored.logs).toContainEqual(expect.objectContaining({ message: "restore plan", copy: preUpgrade().at(-1)?.short_id }));
+    expect(users()).toBe(before);
+    expect(docker("ps", "--all", "--quiet", "--filter", "name=^bivouac-upgrade")).toBe("");
+  });
+});
+
+describe("k4. a known database that disappeared (D115, part 12)", () => {
+  const repository = () => `${platform.state}/restic-repo`;
+  const superuser = (database: string, sql: string) => psql("postgres", derive(platform.masterSecret, "postgres:superuser"), database, sql);
+  const exists = (database: string) => superuser("postgres", `SELECT count(*) FROM pg_database WHERE datname = '${database}'`).stdout.trim();
+  const titles = () => superuser("recettes", "SELECT string_agg(title, ',') FROM public.books").stdout.trim();
+
+  it("is not created again empty: the app stops, the others go on, and a restore brings it back", () => {
+    const kept = titles();
+    expect(kept).not.toBe("");
+    const env = { BIVOUAC_BACKUP_REPOSITORY: repository() };
+    expect(runOnce(platform, { args: ["--backup"], env }).status).toBe(0);
+    expect(superuser("postgres", "DROP DATABASE recettes WITH (FORCE)").stderr).toBe("");
+
+    const pass = runOnce(platform);
+    expect(pass.status).toBe(1);
+    expect(pass.logs).toContainEqual(expect.objectContaining({ message: "app failed", app: "recettes", error: expect.stringMatching(/not created again empty.*bivy restore recettes/) }));
+    expect(exists("recettes")).toBe("0");
+    expect(run("docker", ["inspect", "bivouac-app-recettes"]).status).not.toBe(0);
+    expect(throughCaddy(`biblio.${DOMAIN}`, "/api/health").status).toBe(200);
+    expect(throughCaddy(`recettes.${DOMAIN}`, "/api/health").status).not.toBe(200);
+
+    const restored = runOnce(platform, { command: "restore-app", args: ["recettes", "--yes"], env });
+    expect(restored.status, JSON.stringify(restored.logs)).toBe(0);
+    expect(titles()).toBe(kept);
+    expect(runOnce(platform).status).toBe(0);
+    expect(throughCaddy(`recettes.${DOMAIN}`, "/api/health").status).toBe(200);
+  });
+
+  it("the same for Pocket ID: the pass stops there, and nobody finds an empty sign-in", () => {
+    const env = { BIVOUAC_BACKUP_REPOSITORY: repository() };
+    const users = superuser("bivouac_pocket_id", "SELECT count(*) FROM public.users").stdout.trim();
+    docker("stop", "bivouac-pocket-id");
+    expect(superuser("postgres", "DROP DATABASE bivouac_pocket_id WITH (FORCE)").stderr).toBe("");
+    const pass = runOnce(platform);
+    expect(pass.status).toBe(1);
+    expect(pass.logs).toContainEqual(expect.objectContaining({ message: "pass failed", error: expect.stringContaining("bivy restore pocket-id") }));
+    expect(exists("bivouac_pocket_id")).toBe("0");
+    const restored = runOnce(platform, { command: "restore-pocket-id", args: ["--yes"], env });
+    expect(restored.status, JSON.stringify(restored.logs)).toBe(0);
+    expect(superuser("bivouac_pocket_id", "SELECT count(*) FROM public.users").stdout.trim()).toBe(users);
+    expect(runOnce(platform).status).toBe(0);
   });
 });
 

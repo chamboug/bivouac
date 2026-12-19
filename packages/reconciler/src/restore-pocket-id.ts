@@ -7,7 +7,7 @@ import { waitHealthy } from "./containers.js";
 import { POCKET_ID_RESTORE, acquireLock, interruptedFile, interruptedRestore, markInterrupted, readLock, releaseLock } from "./lock.js";
 import { countIn, createRestoreTarget, databaseExists, databasesBytes, swapDatabases, type PostgresServer } from "./postgres.js";
 import { dumpExtensions } from "./rebuild.js";
-import { PRE_RESTORE_TAG, chooseSnapshot, diskNeeded, freeDisk, listSnapshots, loadDump, parseRestoreArgs, previousName, restoringName } from "./restore.js";
+import { POCKET_ID_TAG, PRE_RESTORE_TAG, PRE_UPGRADE_TAG, chooseSnapshot, diskNeeded, freeDisk, listSnapshots, loadDump, parseRestoreArgs, previousName, restoringName, type Snapshot } from "./restore.js";
 import { deriveSecret, type PlatformSecrets } from "./secrets.js";
 
 /**
@@ -42,19 +42,32 @@ const MINUTE = 60_000;
 const TIMEOUT = 90 * MINUTE;
 // The containers of restore-app: one restore at a time, and they are already cleared after a restart (backup.ts).
 const [RESTIC_CONTAINER, DUMP_CONTAINER, LOAD_CONTAINER] = ["bivouac-restore-app", "bivouac-restore-app-dump", "bivouac-restore-app-load"] as const;
-export const POCKET_ID_TAG = "platform:pocket-id";
 
 export interface PocketIdRestoreOptions {
   list: boolean;
   snapshot?: string;
   before?: number;
+  /** The copy taken before the last upgrade of Pocket ID (D115), rather than a nightly one. */
+  preUpgrade?: true;
   yes: boolean;
 }
 
 export function parsePocketIdRestoreArgs(args: string[]): PocketIdRestoreOptions {
   if (args.includes("--only")) throw new Error("--only is for apps: Pocket ID has only a database");
-  const { list, snapshot, before, yes } = parseRestoreArgs(["pocket-id", ...args]);
-  return { list, yes, ...(snapshot ? { snapshot } : {}), ...(before !== undefined ? { before } : {}) };
+  const preUpgrade = args.includes("--pre-upgrade");
+  const { list, snapshot, before, yes } = parseRestoreArgs(["pocket-id", ...args.filter((arg) => arg !== "--pre-upgrade")]);
+  if (preUpgrade && (snapshot || before !== undefined)) throw new Error("--pre-upgrade names the copy: without --snapshot or --before");
+  return { list, yes, ...(preUpgrade ? { preUpgrade } : {}), ...(snapshot ? { snapshot } : {}), ...(before !== undefined ? { before } : {}) };
+}
+
+/** The latest copy taken before an upgrade. */
+export function preUpgradeSnapshot(snapshots: Snapshot[]): Snapshot {
+  const latest = snapshots
+    .filter((entry) => entry.tags?.includes(PRE_UPGRADE_TAG) && entry.tags.includes(POCKET_ID_TAG))
+    .sort((a, b) => Date.parse(a.time) - Date.parse(b.time))
+    .at(-1);
+  if (!latest) throw new Error("no copy from before an upgrade of Pocket ID: choose a nightly one");
+  return latest;
 }
 
 type Log = (message: string, fields?: Record<string, unknown>) => void;
@@ -88,7 +101,7 @@ export async function restorePocketId(context: PocketIdRestoreContext, options: 
     for (const entry of snapshots) log("copy", { id: entry.short_id, time: entry.time, tags: entry.tags ?? [] });
     return;
   }
-  const chosen = chooseSnapshot(snapshots, options);
+  const chosen = options.preUpgrade ? preUpgradeSnapshot(snapshots) : chooseSnapshot(snapshots, options);
   const now = (context.now ?? (() => new Date()))();
   const previous = previousName(database, now);
   const server = postgresServer(secrets);
@@ -207,7 +220,10 @@ export async function restorePocketId(context: PocketIdRestoreContext, options: 
     log("database restored", { database, kept: previous, users });
     rmSync(interruptedFile(stateDir, POCKET_ID_RESTORE), { force: true });
     const current = await docker.inspectContainer(container);
-    if (current && current.Config.Image !== PLATFORM_IMAGES.pocketId) {
+    if (!current) {
+      // An upgrade that could not be undone removed it (pocket-id-upgrade.ts).
+      recreate = true;
+    } else if (current.Config.Image !== PLATFORM_IMAGES.pocketId) {
       // Started as it is, the image that broke it would migrate the restored database again.
       await docker.removeContainer(container);
       recreate = true;

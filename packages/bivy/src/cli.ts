@@ -91,6 +91,7 @@ Commands:
       --plan                  only read, and say what it would do
       --list                  only read: every backup copy, with its ID
       --snapshot <id>         this copy (default: the latest nightly one)
+      --pre-upgrade           pocket-id only: the copy from before its last upgrade
       --before <date>         the latest nightly copy at or before that day (UTC)
       --only database|files   one part only (default: both)
       --instance <dir>        the instance repo (default: the current directory)
@@ -159,6 +160,7 @@ async function main(argv: string[]): Promise<number> {
         "hetzner-token": { type: "string" },
         "github-token": { type: "string" },
         snapshot: { type: "string" },
+        "pre-upgrade": { type: "boolean" },
         before: { type: "string" },
         only: { type: "string" },
         yes: { type: "boolean" },
@@ -377,7 +379,7 @@ async function restore(root: string, app: string | undefined, values: Record<str
         },
       },
     },
-    { app, snapshot: text("snapshot"), before: text("before"), only: text("only"), plan: values.plan === true, list: values.list === true, yes: values.yes === true },
+    { app, snapshot: text("snapshot"), before: text("before"), only: text("only"), preUpgrade: values["pre-upgrade"] === true, plan: values.plan === true, list: values.list === true, yes: values.yes === true },
   );
 }
 

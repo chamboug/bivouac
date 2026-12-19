@@ -100,10 +100,6 @@ function mailPassword(secrets: PlatformSecrets): string {
   return password;
 }
 
-/**
- * The networks, Postgres and Pocket ID, each healthy before the next one
- * starts. Caddy comes last, once the apps' routes are known (see pass.ts).
- */
 /** The reconciler reaches Postgres, Pocket ID and the apps by name, on both platform networks. */
 export async function joinPlatformNetworks(runtime: Runtime): Promise<void> {
   if (!runtime.self) return;
@@ -114,13 +110,25 @@ export async function joinPlatformNetworks(runtime: Runtime): Promise<void> {
   }
 }
 
+/** How Pocket ID moves to another image (pocket-id-upgrade.ts), given by the pass. */
+export interface PocketIdGuard {
+  /** Undefined when nothing but the usual is needed. */
+  upgrade: (image: string, ensure: () => Promise<EnsureResult>) => Promise<EnsureResult | undefined>;
+  /** Added to the error when it does not start. */
+  hint: (image: string) => string;
+}
+
+/**
+ * The networks, Postgres and Pocket ID, each healthy before the next one
+ * starts. Caddy comes last, once the apps' routes are known (see pass.ts).
+ */
 export async function ensureBase(
   runtime: Runtime,
   secrets: PlatformSecrets,
   domain: string,
   mail: MailConfig | undefined,
   changes: string[],
-  options: { postgresOnly?: boolean } = {},
+  options: { postgresOnly?: boolean; pocketId?: PocketIdGuard } = {},
 ): Promise<void> {
   const { docker } = runtime;
   const both = { [PLATFORM_NETWORKS.apps.name]: null, [PLATFORM_NETWORKS.internal.name]: null };
@@ -182,7 +190,7 @@ export async function ensureBase(
     },
     changes,
   );
-  await ensureService(runtime, changes, {
+  const spec: ContainerSpec = {
     name: PLATFORM_CONTAINERS.pocketId,
     image: PLATFORM_IMAGES.pocketId,
     // Internal network only: apps never reach Pocket ID except through
@@ -206,9 +214,19 @@ export async function ensureBase(
     },
     mounts: [{ type: "bind", source: pocketIdSecrets, target: SECRETS_TARGET, readOnly: true }],
     healthCheck: { test: ["/app/pocket-id", "healthcheck"], intervalSeconds: 30, startPeriodSeconds: 60 },
+  };
+  const upgraded = await options.pocketId?.upgrade(spec.image, () => ensureContainer(docker, spec, runtime.pull, { restartStopped: true }));
+  if (upgraded) {
+    if (upgraded !== "unchanged") changes.push(`container ${spec.name} ${upgraded}`);
+    return;
+  }
+  try {
     // An older Pocket ID refuses a database a newer one migrated (verified
     // in v2.19.3: "downgrades are not allowed"): no automatic way back (D109).
-  }, { rollBack: false });
+    await ensureService(runtime, changes, spec, { rollBack: false });
+  } catch (error) {
+    throw new Error(`${(error as Error).message}${options.pocketId?.hint(spec.image) ?? ""}`);
+  }
 }
 
 /**

@@ -17,6 +17,7 @@ import { Docker } from "./docker.js";
 import { runPass, type PassConfig, type PassResult } from "./pass.js";
 import { METADATA_ADDRESS, parseAddress } from "./metadata-check.js";
 import { SelfUpdater } from "./self-update.js";
+import { PocketIdUpgradeError } from "./pocket-id-upgrade.js";
 
 /**
  * Entry point of the reconciler container. Everything it needs comes from
@@ -61,7 +62,7 @@ import { SelfUpdater } from "./self-update.js";
  * backup (restore.ts, runbook section 14), beside the running reconciler:
  * `docker exec bivouac-reconciler node packages/reconciler/dist/main.js restore-app …`.
  *
- * `main.js restore-pocket-id [--list] [--snapshot <id> | --before <date>] [--yes]`
+ * `main.js restore-pocket-id [--list] [--snapshot <id> | --before <date> | --pre-upgrade] [--yes]`
  * brings Pocket ID's database back to a nightly copy, the same way
  * (restore-pocket-id.ts, runbook section 22).
  *
@@ -110,6 +111,7 @@ function configFromEnvironment(): PassConfig & { interval: number; self: string;
     ageKey: env.BIVOUAC_AGE_KEY ?? "/etc/bivouac/age.key",
     ...(env.BIVOUAC_BACKUP_REPOSITORY ? { backupRepository: env.BIVOUAC_BACKUP_REPOSITORY } : {}),
     rebuildMarker: env.BIVOUAC_REBUILD_MARKER ?? DEFAULT_MARKER,
+    log,
     interval,
     self,
     ...(env.BIVOUAC_RECONCILER_IMAGE ? { image: env.BIVOUAC_RECONCILER_IMAGE } : {}),
@@ -421,7 +423,12 @@ async function main(argv: string[]): Promise<number> {
     } catch (error) {
       log("pass failed", { error: (error as Error).message });
       api.recordPass({ status: "failed", changes: [], failures: [{ app: "(platform)", message: (error as Error).message }] });
-      if (error instanceof BaseServiceError && selfUpdater?.onTrial()) {
+      if (error instanceof PocketIdUpgradeError) {
+        // The new Pocket ID was undone, or never started: the previous version
+        // brings its own back and opens the door (D115, part 5).
+        if (!backups.busy && selfUpdater?.rollBack(error.message, { proven: true })) process.exit(0);
+        selfUpdater?.confirm();
+      } else if (error instanceof BaseServiceError && selfUpdater?.onTrial()) {
         // A version on trial whose new base image does not start goes back
         // to the previous one, which brings its own images back (D109). Not
         // during a backup or a restore: the trial stays open, and the next

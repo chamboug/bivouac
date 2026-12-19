@@ -33,6 +33,12 @@ export const RECONCILER_NEWER = "ghcr.io/example/bivouac-reconciler:sha-e2e0001"
 export const RECONCILER_BROKEN = "ghcr.io/example/bivouac-reconciler:sha-e2ebad0";
 /** A reconciler whose Caddy image never becomes healthy: the test app stands in for it (D109). */
 export const RECONCILER_BAD_CADDY = "ghcr.io/example/bivouac-reconciler:sha-e2ebad1";
+/** A reconciler whose Pocket ID is "newer" and works: the same image under a later version (D115, part 5). */
+export const RECONCILER_NEW_POCKET_ID = "ghcr.io/example/bivouac-reconciler:sha-e2e0002";
+export const NEW_POCKET_ID = "ghcr.io/example/pocket-id:v9.0.0";
+/** One whose Pocket ID changes the database, then never becomes healthy. */
+export const RECONCILER_BAD_POCKET_ID = "ghcr.io/example/bivouac-reconciler:sha-e2ebad2";
+export const BAD_POCKET_ID = "ghcr.io/example/pocket-id:v9.9.9";
 export const TEST_APP_IMAGE = "bivouac-test-app:dev";
 /** The test app, standing in for the status page (only a `bivouac-status` image is accepted there). */
 export const STATUS_IMAGE = "ghcr.io/example/bivouac-status:sha-e2e0000";
@@ -62,6 +68,17 @@ export function docker(...args: string[]): string {
   return result.stdout.trim();
 }
 
+function build(tag: string, dockerfile: string): void {
+  const built = run("docker", ["build", "--quiet", "--tag", tag, "-"], { input: dockerfile });
+  if (built.status !== 0) throw new Error(`could not build ${tag}: ${built.stderr}`);
+}
+
+/** The same reconciler, naming `other` in place of one of its base images. */
+function reconcilerWith(tag: string, image: string, other: string): void {
+  const file = "packages/manifest/dist/platform.js";
+  build(tag, `FROM ${RECONCILER_IMAGE}\nRUN grep -q '${image}' ${file} && sed -i 's|${image}|${other}|' ${file}\n`);
+}
+
 /** Builds the reconciler image from this checkout and the test app. */
 export function buildImages(): void {
   docker("build", "--quiet", "--file", join(REPO_ROOT, "packages/reconciler/Dockerfile"), "--tag", RECONCILER_IMAGE, REPO_ROOT);
@@ -71,10 +88,12 @@ export function buildImages(): void {
   docker("tag", TEST_APP_IMAGE, RECONCILER_BROKEN);
   // The same reconciler, with the test app as its Caddy image: it runs, but
   // never answers Caddy's health check.
-  const badCaddy = run("docker", ["build", "--quiet", "--tag", RECONCILER_BAD_CADDY, "-"], {
-    input: `FROM ${RECONCILER_IMAGE}\nRUN grep -q '${PLATFORM_IMAGES.caddy}' packages/manifest/dist/platform.js && sed -i 's|${PLATFORM_IMAGES.caddy}|${TEST_APP_IMAGE}|' packages/manifest/dist/platform.js\n`,
-  });
-  if (badCaddy.status !== 0) throw new Error(`could not build ${RECONCILER_BAD_CADDY}: ${badCaddy.stderr}`);
+  reconcilerWith(RECONCILER_BAD_CADDY, PLATFORM_IMAGES.caddy, TEST_APP_IMAGE);
+  if (run("docker", ["image", "inspect", PLATFORM_IMAGES.pocketId]).status !== 0) docker("pull", "--quiet", PLATFORM_IMAGES.pocketId);
+  docker("tag", PLATFORM_IMAGES.pocketId, NEW_POCKET_ID);
+  reconcilerWith(RECONCILER_NEW_POCKET_ID, PLATFORM_IMAGES.pocketId, NEW_POCKET_ID);
+  build(BAD_POCKET_ID, `FROM ${PLATFORM_IMAGES.postgres}\nENTRYPOINT ["sh", "-c", "psql \\"$(cat /run/secrets/bivouac/db_connection_string)\\" -c 'CREATE TABLE IF NOT EXISTS public.migrated_by_new(step int)'; sleep 3600"]\n`);
+  reconcilerWith(RECONCILER_BAD_POCKET_ID, PLATFORM_IMAGES.pocketId, BAD_POCKET_ID);
   docker("tag", TEST_APP_IMAGE, STATUS_IMAGE);
 }
 
@@ -230,13 +249,14 @@ export interface PassOutput {
  */
 export function runOnce(
   platform: Platform,
-  options: { ageKey?: string; ports?: string; env?: Record<string, string>; args?: string[]; command?: string } = {},
+  options: { ageKey?: string; ports?: string; env?: Record<string, string>; args?: string[]; command?: string; image?: string } = {},
 ): PassOutput {
   const result = run("docker", [
     "run", "--rm",
     ...reconcilerOptions(platform, options.ageKey ?? platform.ageKey, options.ports ?? ""),
     ...Object.entries(options.env ?? {}).flatMap(([name, value]) => ["--env", `${name}=${value}`]),
-    RECONCILER_IMAGE, "node", "packages/reconciler/dist/main.js", options.command ?? "once", ...(options.args ?? []),
+    ...(options.image ? ["--env", `BIVOUAC_RECONCILER_IMAGE=${options.image}`] : []),
+    options.image ?? RECONCILER_IMAGE, "node", "packages/reconciler/dist/main.js", options.command ?? "once", ...(options.args ?? []),
   ]);
   const logs = result.stdout
     .split("\n")
@@ -262,6 +282,11 @@ export function startIdleReconciler(platform: Platform, env: Record<string, stri
  * trial, until it exits by itself (at most `seconds`). Its JSON lines.
  */
 export function runLoopUntilExit(platform: Platform, image: string, env: Record<string, string>, seconds: number): PassOutput {
+  startLoop(platform, image, env);
+  return waitLoop(seconds);
+}
+
+export function startLoop(platform: Platform, image: string, env: Record<string, string>): void {
   docker("run", "--detach",
     ...reconcilerOptions(platform, platform.ageKey, ""),
     "--env", `BIVOUAC_RECONCILER_IMAGE=${image}`,
@@ -269,6 +294,10 @@ export function runLoopUntilExit(platform: Platform, image: string, env: Record<
     "--env", "BIVOUAC_ALERTS=off",
     ...Object.entries(env).flatMap(([name, value]) => ["--env", `${name}=${value}`]),
     image);
+}
+
+/** Waits for the loop to exit by itself, then removes it. */
+export function waitLoop(seconds: number): PassOutput {
   try {
     const waited = spawnSync("docker", ["wait", "bivouac-reconciler"], { encoding: "utf8", timeout: seconds * 1000 });
     const logs = run("docker", ["logs", "bivouac-reconciler"]).stdout

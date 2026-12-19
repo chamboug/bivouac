@@ -42,6 +42,8 @@ export interface RestoreRemote {
 export interface RestoreRequest {
   app?: string | undefined;
   snapshot?: string | undefined;
+  /** Pocket ID only: the copy taken before its last upgrade (D115). */
+  preUpgrade?: boolean;
   before?: string | undefined;
   only?: string | undefined;
   /** Only read: show the plan, change nothing. */
@@ -217,6 +219,8 @@ async function restore(deps: RestoreDeps, request: RestoreRequest): Promise<numb
   const { guide, log } = deps;
   if (request.yes) throw new RestoreError("bivy restore has no --yes: a restore replaces live data, so it is confirmed by typing the name in a terminal. Nothing was changed.");
   if (request.snapshot !== undefined && !COPY_ID.test(request.snapshot)) throw new RestoreError("--snapshot takes a copy's ID, as the list of copies shows it");
+  if (request.preUpgrade && request.app !== POCKET_ID) throw new RestoreError("--pre-upgrade is for pocket-id: only its upgrades take a copy first");
+  if (request.preUpgrade && (request.snapshot !== undefined || request.before !== undefined)) throw new RestoreError("--pre-upgrade names the copy: without --snapshot or --before");
   if (request.snapshot !== undefined && request.before !== undefined) throw new RestoreError("--snapshot and --before cannot be used together");
   if (request.only !== undefined && request.only !== "database" && request.only !== "files") throw new RestoreError("--only takes 'database' or 'files'");
   if (request.app === POCKET_ID && request.only !== undefined) throw new RestoreError("--only is for apps: Pocket ID has only a database");
@@ -297,7 +301,7 @@ async function restore(deps: RestoreDeps, request: RestoreRequest): Promise<numb
 
 /** The copy: the one named, or chosen from the server's list in a terminal; undefined lets the server take the latest. */
 async function chooseCopy(deps: RestoreDeps, name: string, request: RestoreRequest): Promise<string | undefined> {
-  if (request.snapshot !== undefined || request.before !== undefined || !deps.guide) return request.snapshot;
+  if (request.snapshot !== undefined || request.before !== undefined || request.preUpgrade || !deps.guide) return request.snapshot;
   const listed = deps.remote.run(restoreAppCommand(name, ["--list"]));
   if (listed.status !== 0) throw new RestoreError(`cannot read the backup copies: ${failure(listed)}`);
   const nightly = readCopies(listed.stdout).filter((copy) => copy.tags.includes("nightly")).slice(0, COPIES_OFFERED);
@@ -314,10 +318,10 @@ function listCopies(deps: RestoreDeps, name: string, label: string): number {
   if (listed.status !== 0) throw new RestoreError(`cannot read the backup copies: ${failure(listed)}`);
   // A safety copy holds one app's data, or Pocket ID's: only its own are listed.
   const own = name === POCKET_ID ? "platform:pocket-id" : `app:${name}`;
-  const copies = readCopies(listed.stdout).filter((copy) => !copy.tags.includes("pre-restore") || copy.tags.includes(own));
+  const copies = readCopies(listed.stdout).filter((copy) => !(copy.tags.includes("pre-restore") || copy.tags.includes("pre-upgrade")) || copy.tags.includes(own));
   if (copies.length === 0) throw new RestoreError("the server has no backup copy yet");
   const kind = (tags: string[]) =>
-    tags.includes("pre-restore") ? "safety copy, from just before a restore" : tags.includes("incomplete") ? "incomplete: something is missing from it" : "nightly";
+    tags.includes("pre-restore") ? "safety copy, from just before a restore" : tags.includes("pre-upgrade") ? "from just before an upgrade of Pocket ID" : tags.includes("incomplete") ? "incomplete: something is missing from it" : "nightly";
   deps.log(`Backup copies of ${label}, newest first (your computer's time):`);
   for (const copy of copies) deps.log(`  ${when(copy.time, deps.timeZone).padEnd(18)} ${copy.id}  ${kind(copy.tags)}`);
   deps.log("");
@@ -326,7 +330,7 @@ function listCopies(deps: RestoreDeps, name: string, label: string): number {
 }
 
 const copyArgs = (snapshot: string | undefined, request: RestoreRequest) =>
-  snapshot ? ["--snapshot", snapshot] : request.before ? ["--before", request.before] : [];
+  request.preUpgrade ? ["--pre-upgrade"] : snapshot ? ["--snapshot", snapshot] : request.before ? ["--before", request.before] : [];
 
 function readPlanFor(deps: RestoreDeps, name: string, args: string[]): Plan {
   const planned = deps.remote.run(restoreAppCommand(name, args));
