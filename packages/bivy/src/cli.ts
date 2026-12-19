@@ -37,12 +37,11 @@ Commands:
   ignition [dir] [-o file] [--ipv6 <address/64>]
                               print the server's Ignition config (JSON)
 
-  pin reconciler|status <commit>
-                              move the reconciler or the status page to the
-                              version CI published for a commit of main: finds
-                              its digest on GHCR, writes that one line of
-                              platform.yml with the release tag Renovate follows
-                              (v1.0.<n>, D109), then validates (D106). Commits nothing.
+  pin <version|commit>        hold the platform on one version of Bivouac: a release
+                              (1.0.<n>) or a commit of main. Finds its digest, writes
+                              that one line of platform.yml marked as held, then
+                              validates (D115). Commits nothing.
+  pin latest                  take the newest release, and follow the next ones again
       --instance <dir>        the instance repo (default: the current directory)
 
   ssh [dir] [-- command...]   open a shell on the server, as core; with a
@@ -77,7 +76,8 @@ Commands:
                               pocket_id.static_api_key, backup.b2_key_id,
                               backup.b2_application_key, alerts.pushover_token,
                               alerts.pushover_user, alerts.healthchecks.<heartbeat|
-                              backup|restore>, ghcr.username, ghcr.token
+                              backup|restore>, ghcr.username, ghcr.token,
+                              updates.github_token
       --from-file <file>      read the value from a file of mode 600 the owner
                               typed, outside the instance repo; deleted once done
       --age-key <file>        default ~/.config/sops/age/keys.txt
@@ -199,7 +199,7 @@ async function main(argv: string[]): Promise<number> {
     case "restore":
       return restore(resolve(values.instance ?? "."), positionals[1], values);
     case "pin":
-      return pinImage(resolve(values.instance ?? "."), positionals[1], positionals[2]);
+      return pinImage(resolve(values.instance ?? "."), positionals.slice(1));
     case "status":
       return status(values.instance ? resolve(values.instance) : root, values["ssh-key"], values.json === true);
     case "backup":
@@ -256,7 +256,7 @@ function ignition(root: string, output: string | undefined, ipv6: string | undef
 }
 
 /** `bivy pin` (D106): one line of platform.yml, then the checks of bivy validate. */
-function pinImage(root: string, part: string | undefined, commit: string | undefined): Promise<number> {
+function pinImage(root: string, args: string[]): Promise<number> {
   const file = join(root, "platform.yml");
   if (!existsSync(file)) {
     console.error(`No platform.yml in ${root}: run bivy from the instance repo, or pass --instance <dir>.`);
@@ -270,8 +270,7 @@ function pinImage(root: string, part: string | undefined, commit: string | undef
       validate: () => validate(root),
       log: (line) => console.log(line),
     },
-    part,
-    commit,
+    args,
   );
 }
 

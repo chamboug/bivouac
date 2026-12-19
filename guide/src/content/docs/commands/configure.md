@@ -1,14 +1,14 @@
 ---
 title: bivy configure
-description: Add backups, alerts, mail or the token that pulls private app images to a platform that was set up without them.
+description: Add backups, alerts, mail, private app images or automatic updates to a platform that was set up without them.
 ---
 
-`bivy configure` adds one part that was left for later during `bivy init`: backups, alerts, mail, or the token that pulls your private app images. It checks your answers against the real service, then commits and pushes the change to your instance repository.
+`bivy configure` adds one part that was left for later during `bivy init`: backups, alerts, mail, the token that pulls your private app images, or the one the server updates itself with. It checks your answers against the real service, then commits and pushes the change to your instance repository.
 
 ## Usage
 
 ```sh
-bivy configure backups|alerts|mail|images [dir] [options]
+bivy configure backups|alerts|mail|images|updates [dir] [options]
 ```
 
 Run it on your computer, in a terminal, from the folder of your instance repository, or pass that folder as `dir`. It needs Docker running, and your age key, the key that decrypts your secrets, at `~/.config/sops/age/keys.txt`. If you ran `bivy init` on this computer, the key is already in place; on another one, copy it from your password manager.
@@ -35,6 +35,7 @@ When you answered `later` to one of these parts during `bivy init`, and want it 
 - **Alerts**: without them, nobody is told when a backup fails or the server goes silent.
 - **Mail**: Pocket ID, the sign-in service, needs it to send invitations and notices.
 - **Images**: the server needs it to download private app images from GitHub. Set it up before your first private app; public images need no token.
+- **Updates**: without it, the platform stays on the version it runs. `bivy init` sets it up at the end; a platform made before that needs it once.
 
 `bivy configure` only adds a part. A part already set up is never changed by it: moving the backups or changing the mail server is done by hand. To change only a password or key a part uses, use [`bivy secret set`](../secret-set/).
 
@@ -84,6 +85,14 @@ When your apps' images are private on GitHub, the server downloads them with a t
 
 GitHub's container registry accepts classic tokens only. `bivy` asks GitHub whose token it is and what it may do, and refuses a fine-grained token, or one that can do more than read packages: it stays on the server. The account it belongs to is saved with it.
 
+### Updates
+
+Every working day, the server looks whether a new version of Bivouac is out. If so, it asks your instance repository to take it: a workflow there checks that your configuration suits the new version, then writes it in `platform.yml`, and the server installs it. The server itself never writes to your repository.
+
+It needs a GitHub token that can start workflows of that one repository and do nothing else. `bivy` shows a link that opens GitHub's page with everything filled in but the repository: under Repository access, choose **Only select repositories**, pick your instance repository, then Generate token. `bivy` checks that the token works on it.
+
+The token has no end date, unless your repository belongs to an organization that requires one: the server then warns you two weeks before.
+
 ### Keys and passwords
 
 Each key or password is asked for hidden as you type, then kept in its own file in `~/.config/bivouac/`, readable by you only. If a run fails, the files stay, so the next run does not ask again; delete a file to type its value again. Once the part is pushed, they are deleted.
@@ -94,8 +103,9 @@ Each key or password is asked for hidden as you type, then kept in its own file 
 | Alerts | `pushover-token`, `pushover-user`, `healthchecks-api-key` |
 | Mail | `smtp-password` |
 | Images | `ghcr-token` |
+| Updates | `updates-token` |
 
-To run `bivy configure alerts`, `mail` or `images` without a terminal, for example from a script or an AI assistant, write these files first (mode 600, the value on one line), and pass the other answers as options.
+To run `bivy configure alerts`, `mail`, `images` or `updates` without a terminal, for example from a script or an AI assistant, write these files first (mode 600, the value on one line), and pass the other answers as options.
 
 ## Example
 
@@ -139,7 +149,7 @@ Keep these in your password manager NOW. bivy shows them this once; without them
 ✓ Pushed: backups to s3:https://s3.eu-central-003.backblazeb2.com/my-platform-backups, every night at 02:00 UTC. The reconciler applies it within a minute.
 ```
 
-The other parts end the same way: <samp>✓ Pushed: alerts through Pushover, and healthchecks.io's three checks</samp> , <samp>✓ Pushed: Pocket ID's mail through …</samp>, or <samp>✓ Pushed: private app images pulled as …</samp>. They show nothing once.
+The other parts end the same way: <samp>✓ Pushed: alerts through Pushover, and healthchecks.io's three checks</samp> , <samp>✓ Pushed: Pocket ID's mail through …</samp>, <samp>✓ Pushed: private app images pulled as …</samp>, or <samp>✓ Pushed: the server takes new versions of Bivouac by itself</samp>. They show nothing once.
 
 The command exits with `0` when the part is pushed, and `1` otherwise.
 
@@ -166,7 +176,9 @@ Without a terminal, a missing answer stops `bivy` with the question, and the opt
 | <samp>healthchecks.io … the API key is wrong or read-only</samp> | Create a read-write key in the project's settings, delete `~/.config/bivouac/healthchecks-api-key`, then run it again. |
 | <samp>That is a fine-grained token</samp> | GitHub's container registry takes classic tokens only. Make a classic one, delete `~/.config/bivouac/ghcr-token`, then run it again. |
 | <samp>The token can do more than pull images</samp>, <samp>The token lacks the read:packages scope</samp>, <samp>GitHub shows no scopes for that token</samp> | Make a classic token with the `read:packages` scope only, delete `~/.config/bivouac/ghcr-token`, then run it again. |
-| <samp>GitHub refused the token</samp> | The token is mistyped, expired or deleted. Delete `~/.config/bivouac/ghcr-token` and type it again. |
+| <samp>GitHub refused the token</samp> | The token is mistyped, expired or deleted. Delete the file named in the message and type it again. |
+| <samp>That is not a fine-grained token</samp> | The token for updates must be a fine-grained one, made from the link `bivy` shows. Delete `~/.config/bivouac/updates-token`, then run it again. |
+| <samp>The token may not start workflows of …</samp>, <samp>The token does not reach …</samp> | Edit the token on GitHub: your instance repository selected, and the permission Actions on Read and write. Then run it again. If the token is right, the file `.github/workflows/update.yml` is missing from the repository. |
 | <samp>…:587 refused: …</samp> | The mail server refused the connection, the encryption or the login: the reason follows. Fix it, or delete `~/.config/bivouac/smtp-password` to type the password again. |
 | <samp>… is missing (…), and nobody is at a terminal to type it</samp> | `bivy` was not started from a terminal, and a key file is missing. Run it in a terminal, or write the file first. |
 | <samp>bivy is about to show secrets to keep in your password manager: run the same command in a terminal</samp> | `bivy configure backups` shows the backup password once, which needs a person at a terminal. |

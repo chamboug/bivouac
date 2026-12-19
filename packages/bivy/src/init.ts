@@ -6,7 +6,7 @@ import { AUTH_SUBDOMAIN, isPublicAddress, loadInstance, repositorySchema } from 
 import { parse, parseDocument, stringify } from "yaml";
 import { type AgeIdentity, keyFile, newAgeIdentity } from "./age.js";
 import { AskError, type Asker } from "./ask.js";
-import { type PartDependencies, type PartName, type PartResult, PARTS, addToPlatformYml, askPart } from "./configure.js";
+import { type PartDependencies, type PartName, type PartResult, PARTS, addToPlatformYml, askPart, configurePart, configured } from "./configure.js";
 import { type DnsProvider, type PublicDns, dnsProblems, fqdn, propagated, wantedRecords } from "./dns.js";
 import { repositoryPath } from "./github.js";
 import { keyPart, withHostKey, type HostKeyPair } from "./hostkey.js";
@@ -49,10 +49,13 @@ export const TEMPLATE = inMonorepo() ? join(PACKAGE_ROOT, "..", "..", "template"
 const RECONCILER = "docker exec bivouac-reconciler node packages/reconciler/dist/main.js";
 const NEW_REPO_LINK = "https://github.com/new?name=bivouac-platform&visibility=private&owner=@me&description=Bivouac+instance";
 /** GitHub's page installing an app (docs.github.com, "Installing a GitHub App from a third party"). */
-const RENOVATE_INSTALL = "https://github.com/apps/renovate/installations/new";
 const LOCATIONS: Record<string, string> = { fsn1: "Falkenstein, Germany", nbg1: "Nuremberg, Germany", hel1: "Helsinki, Finland", ash: "Ashburn, USA", hil: "Hillsboro, USA", sin: "Singapore" };
 
 export class InitError extends Error {}
+
+/** The parts asked for at the start. `updates` comes last: its token is checked on the pushed repo. */
+type FirstPart = Exclude<PartName, "updates">;
+const FIRST_PARTS = PARTS.filter((part): part is FirstPart => part !== "updates");
 
 export interface InitAnswers {
   dir: string;
@@ -67,7 +70,7 @@ export interface InitAnswers {
   sshKey: string;
   sshPublicKey: string;
   repository: string;
-  parts: Record<PartName, boolean>;
+  parts: Record<FirstPart, boolean>;
 }
 
 export interface InitState extends RunState {
@@ -204,8 +207,8 @@ async function questions(deps: InitDependencies, state: InitState, ask: Asker): 
   }
 
   const parts: Partial<Record<PartName, PartResult>> = {};
-  const chosenParts = {} as Record<PartName, boolean>;
-  for (const part of PARTS) {
+  const chosenParts = {} as Record<FirstPart, boolean>;
+  for (const part of FIRST_PARTS) {
     const what = { backups: "Nightly backups (strongly advised before any real data)", alerts: "Alerts on your phone (Pushover and healthchecks.io)", mail: "Mail from the sign-in service (invitations)", images: "Private app images (a GitHub token that pulls them)" }[part];
     const now = await ask.select(part, `${what}: set them up now?`, [{ value: "now", label: "Now" }, { value: "later", label: `Later, with 'bivy configure ${part}'` }]);
     chosenParts[part] = now === "now";
@@ -368,7 +371,7 @@ async function run(deps: InitDependencies, state: InitState): Promise<InitState>
       "  - a fixed IPv4 and IPv6 (the IPv4 about €0.50/month excl. VAT, the IPv6 free), kept even if the server goes;",
       "  - a firewall letting in SSH and the web only, and the Flatcar image if missing (a few cents).",
       `Then it pushes the configuration to ${answers.repository}, and asks again before touching the DNS of ${answers.zone}.`,
-      `Parts left for later: ${PARTS.filter((part) => !answers.parts[part]).join(", ") || "none"}.`,
+      `Parts left for later: ${FIRST_PARTS.filter((part) => !answers.parts[part]).join(", ") || "none"}.`,
     ].join("\n"));
     while (!(await ask.typed(`Type the platform domain (${answers.domain}) to go ahead:`, answers.domain))) ask.log("  not the domain: type it again, or Ctrl-C to stop (nothing was created).");
     state.confirmed = true;
@@ -497,16 +500,17 @@ async function run(deps: InitDependencies, state: InitState): Promise<InitState>
       deps.log("  a test message is on its way to your phone");
     });
   }
-  // Without it the platform's parts never move, and only the 45-day alert tells (D109). bivy holds no
-  // GitHub token (D99), so it cannot see the installation: the owner's word is all it has.
-  await step(c, state, "Renovate", async () => {
-    ask.log([
-      "",
-      "  ▶ Install Renovate on your instance repo: it moves the platform to each new version, once a month (D109).",
-      `    Open ${RENOVATE_INSTALL}, choose "Only select repositories", pick ${repositoryPath(answers.repository)} alone, then Install.`,
-      "    Renovate can then write to that repo, and so update the server: give it no other.",
-    ].join("\n"));
-    while (!(await ask.typed("Type 'done' once Renovate is installed:", "done"))) ask.log("  not 'done': install it first, or Ctrl-C to stop (bivy init carries on here next time).");
+  // Last, since the token is checked on the repo's own workflow. Without it, nothing on the server is ever updated.
+  await step(c, state, "updates", async () => {
+    if (configured(answers.dir, "updates")) return;
+    await configurePart({
+      ...deps.part(ask),
+      sops: deps.sops,
+      identity: () => ageKeyOf(deps, answers.dir),
+      checkout: () => [],
+      git: (args) => deps.git(answers.dir, args),
+      showOnce: async () => undefined,
+    }, answers.dir, "updates");
   });
   renameSync(deps.stateFile, `${deps.stateFile}.done-${state.run}`);
   return state;
@@ -515,7 +519,7 @@ async function run(deps: InitDependencies, state: InitState): Promise<InitState>
 /** The closing words: what works, what is left. */
 export function summary(state: InitState): string {
   const answers = state.answers as InitAnswers;
-  const later = PARTS.filter((part) => !answers.parts[part]);
+  const later = FIRST_PARTS.filter((part) => !answers.parts[part]);
   return [
     `✓ The platform runs on ${state.ipv4}: https://${AUTH_SUBDOMAIN}.${answers.domain}, configuration in ${answers.dir} (${repositoryPath(answers.repository)}).`,
     ...(later.length > 0 ? [`  Left for later: ${later.map((part) => `bivy configure ${part}`).join(", ")}${later.includes("backups") ? ". Without backups, keep no real data on it" : ""}.`] : []),

@@ -8,19 +8,22 @@ import { GhcrError, checkPullToken } from "./ghcr.js";
 import { HealthchecksError, channels, createChecks } from "./healthchecks.js";
 import { PushoverError, sendTest, validateUser } from "./pushover.js";
 import { PRESETS, S3Error, checkBucket, checkDestination, checkEndpoint, regionOf, resticRepository } from "./s3.js";
+import { repositoryPath } from "./github.js";
 import { type Sops, SopsError } from "./sops.js";
+import { UpdateTokenError, checkUpdateToken, updateTokenLink } from "./update-token.js";
 
 /**
  * The parts of the platform that can wait (D93): backups, alerts,
- * Pocket ID's mail, and the token that pulls private app images. `bivy init` asks for them with the same code as
+ * Pocket ID's mail, the token that pulls private app images, and the one the
+ * server asks for its updates with. `bivy init` asks for them with the same code as
  * `bivy configure <part>`, which adds a part later. A part already set up
  * is never changed by bivy: that is a decision of its own, by hand
  * (runbook section 12 for the backups), so bivy cannot lose a backup
  * repository or silence alerts by mistake.
  */
 
-export type PartName = "backups" | "alerts" | "mail" | "images";
-export const PARTS: PartName[] = ["backups", "alerts", "mail", "images"];
+export type PartName = "backups" | "alerts" | "mail" | "images" | "updates";
+export const PARTS: PartName[] = ["backups", "alerts", "mail", "images", "updates"];
 
 export class ConfigureError extends Error {}
 
@@ -53,10 +56,11 @@ const HOST = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/
  * `testAlert` offers a test alert from this computer: `bivy configure` only, since `bivy init`
  * sends one from the server once it runs.
  */
-export async function askPart(deps: PartDependencies, part: PartName, domain: string, options: { testAlert?: boolean } = {}): Promise<PartResult> {
+export async function askPart(deps: PartDependencies, part: PartName, domain: string, options: { testAlert?: boolean; repository?: string } = {}): Promise<PartResult> {
   if (part === "backups") return askBackups(deps);
   if (part === "alerts") return askAlerts(deps, domain, options.testAlert ?? false);
   if (part === "images") return askImages(deps);
+  if (part === "updates") return askUpdates(deps, options.repository);
   return askMail(deps);
 }
 
@@ -206,6 +210,36 @@ async function askImages(deps: PartDependencies): Promise<PartResult> {
   };
 }
 
+async function askUpdates(deps: PartDependencies, address: string | undefined): Promise<PartResult> {
+  const { ask } = deps;
+  if (!address) throw new ConfigureError("the instance repo must be on GitHub first");
+  const repository = repositoryPath(address);
+  ask.log([
+    "The server looks for a new version of Bivouac every working day, and asks your instance repo to take it (D115).",
+    "It needs a GitHub token that can do only that. This page has everything filled in but the repository:",
+    `  ${updateTokenLink(repository)}`,
+    `  ▶ Under Repository access, choose "Only select repositories" and pick ${repository} alone, then Generate token.`,
+  ].join("\n"));
+  const tokenFile = deps.config("updates-token");
+  const token = await ask.secret({ path: tokenFile, what: "the GitHub token (fine-grained, Actions: Read and write)" });
+  let expires: string | undefined;
+  try {
+    expires = await checkUpdateToken(deps.fetch, token, repository);
+  } catch (error) {
+    if (error instanceof UpdateTokenError) throw new ConfigureError(`${error.message}. Fix it, or delete ${tokenFile} to type it again.`);
+    throw new ConfigureError(`could not reach GitHub: ${(error as Error).message}`);
+  }
+  ask.log(`  ✓ GitHub: the token can start the update workflow of ${repository}`);
+  if (expires) ask.log(`  ! it stops working on ${expires}: the server warns you two weeks before`);
+  return {
+    platform: {},
+    secrets: { updates: { github_token: token } },
+    keep: [],
+    spent: [tokenFile],
+    summary: "the server takes new versions of Bivouac by itself",
+  };
+}
+
 /** Whether a part is already set up in an instance repo. Reads names only, never decrypts. */
 export function configured(root: string, part: PartName): boolean {
   const platform = parse(readFileSync(join(root, "platform.yml"), "utf8")) as Record<string, unknown> | null;
@@ -213,6 +247,7 @@ export function configured(root: string, part: PartName): boolean {
   if (part === "backups") return platform?.backup !== undefined || secrets.includes("backup");
   if (part === "mail") return platform?.mail !== undefined || secrets.includes("mail");
   if (part === "images") return secrets.includes("ghcr");
+  if (part === "updates") return secrets.includes("updates");
   return secrets.includes("alerts");
 }
 
@@ -283,11 +318,12 @@ export async function configurePart(deps: ConfigureDependencies, root: string, p
   if (instance.errors.length > 0 || !instance.platform) throw new ConfigureError(`the instance repo is invalid: run 'bivy validate ${root}' first`);
   if (configured(root, part)) {
     if (part === "images") throw new ConfigureError("images is already set up. bivy only adds a part; to change the token, use 'bivy secret set ghcr.token' (and ghcr.username for another account).");
+    if (part === "updates") throw new ConfigureError("updates is already set up. bivy only adds a part; to change the token, use 'bivy secret set updates.github_token'.");
     throw new ConfigureError(`${part} is already set up. bivy only adds a part; changing one is done by hand (runbook section ${part === "backups" ? "12, \"Moving the backups\"" : part === "alerts" ? "12" : "10"}).`);
   }
   const problems = deps.checkout();
   if (problems.length > 0) throw new ConfigureError(`the instance checkout cannot be pushed as is: ${problems.join("; ")}`);
-  const result = await askPart(deps, part, instance.platform.domain, { testAlert: true });
+  const result = await askPart(deps, part, instance.platform.domain, { testAlert: true, repository: instance.platform.repository });
   // Decrypted before anything is shown: a wrong age key, or Docker not running, stops here, with nothing to keep.
   const plain = decryptSecrets(root, deps.sops, readIdentity(deps));
   if (result.keep.length > 0) await deps.showOnce(result.keep);

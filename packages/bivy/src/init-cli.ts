@@ -41,8 +41,9 @@ export const INIT_USAGE = `
                               Credentials are typed (hidden) or read from ~/.config/bivouac/.
                               Three moments need a terminal: the cost confirmation, the
                               keys shown once, and the consent before the DNS is written.
-  configure <part> [dir]      add backups, alerts, mail or the token that pulls
-                              private app images (images) to a platform that has none yet`;
+  configure <part> [dir]      add backups, alerts, mail, the token that pulls private
+                              app images (images) or the one the server asks for its
+                              updates with (updates) to a platform that has none yet`;
 
 const STRING_FLAGS = ["dir", "zone", "domain", "location", "server-type", "dns", "ssh-key", "repository", "backups", "alerts", "mail", "images", "backup-provider", "backup-region", "backup-endpoint", "backup-bucket", "smtp-host", "smtp-user", "smtp-from"] as const;
 

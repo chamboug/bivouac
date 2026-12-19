@@ -11,15 +11,14 @@ Every minute, the reconciler on your server reads the repository's `main` branch
 
 | File or folder | What it is | Who writes it |
 |---|---|---|
-| `platform.yml` | The platform's settings. | `bivy init` and `bivy configure`; Renovate for the versions. |
+| `platform.yml` | The platform's settings. | `bivy init` and `bivy configure`; the update workflow or `bivy pin` for the version. |
 | `apps/<app>.yml` | One file per app, its *manifest*: the server runs what it describes. | You or Claude, when an app is added; the app's own pull requests for each new version. |
 | `secrets/platform.sops.yaml` | The platform's passwords, keys and tokens, encrypted. | `bivy init`, `bivy configure`, `bivy secret set`. |
 | `secrets/apps/<app>.sops.yaml` | An app's own secrets, encrypted, if it has any. | You, with `sops edit` (see below). |
 | `.sops.yaml` | Which age key the secrets are encrypted for. | `bivy init`. |
 | `ssh-keys.yml` | The SSH keys allowed to log in to the server. | `bivy init`; then you, carefully. |
 | `butane/server.bu` | How a new server starts the first time. | `bivy init`. Never by hand. |
-| `renovate.json` | When Renovate moves the platform to its newest version. | The template. Never by hand. |
-| `.github/workflows/` | The checks run on each push, and the merge of app versions. | The template. Never by hand. |
+| `.github/workflows/` | The checks run on each push, the updates of Bivouac, and the merge of app versions. | The template. Never by hand. |
 | `sites/` | Reserved for static websites, not available yet. | Nobody yet. |
 | `OPERATIONS.md` | A log of what was done on the server, when and why. | Whoever acts on the server, Claude included. |
 | `CLAUDE.md` | Instructions for Claude, pointing to Bivouac's documentation. | The template. |
@@ -38,7 +37,6 @@ reconciler:
   image: ghcr.io/chamboug/bivouac-reconciler:v1.0.124@sha256:a23a…
 
 status:
-  image: ghcr.io/chamboug/bivouac-status:v1.0.124@sha256:0cef…
   groups: [admins]
 
 mail:
@@ -54,7 +52,7 @@ backup:
 |---|---|
 | `domain` | The platform's domain: each app is served at `<app>.<domain>`. Set once by `bivy init`: the passkeys of the sign-in service are bound to it. |
 | `repository` | This repository's SSH address. The server reads it with a key that cannot write. |
-| `reconciler.image` | The exact version of the program that runs the platform. Renovate moves it once a month; the server then updates itself. |
+| `reconciler.image` | The exact version of Bivouac the server runs, every part included. The update workflow moves it; the server then updates itself. `# held by bivy pin` at the end of the line keeps it there. |
 | `status` | The status page at `status.<domain>`, and the groups allowed to see it. |
 | `mail` | The mailbox the sign-in service sends mail from. Its password is in the secrets. |
 | `backup` | Where the nightly backups go. Its keys and the backups' password are in the secrets. |
@@ -125,11 +123,11 @@ Each push and each pull request runs the *Validate* check on GitHub: manifests, 
 
 A pull request that only moves one app to its new image merges by itself once Validate is green, unless the app's sign-in code changed. Anything else waits for you to merge it.
 
-## Renovate
+## Updates
 
-Renovate is a GitHub app that keeps the platform up to date: once a month, it opens a pull request on `platform.yml` that moves the reconciler and the status page to their newest version, and merges it once Validate is green.
+The *Update* workflow moves the platform to the newest version of Bivouac. The server starts it when a version is out, on a weekday during the day, if the last backup went well. It checks that your configuration suits the new version, then changes one line of `platform.yml`, and the server installs it.
 
-It works only once installed on this repository: on GitHub, install the *Renovate* app by Mend and give it access to this repository only. Without it, the platform's components never move, and only an alert after 45 days without an update tells you.
+It needs the token of [`bivy configure updates`](../../commands/configure/#updates). You can also start it by hand, from the repository's Actions tab. If you hold a version with [`bivy pin`](../../commands/pin/), it changes nothing.
 
 ## What applies when
 

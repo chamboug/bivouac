@@ -394,7 +394,7 @@ describe("bivy restore pocket-id (D110)", () => {
     const text = out.said.join("\n");
     expect(text).toContain("Restoring Pocket ID, the sign-in, to the copy aaaa1111");
     expect(text).toContain("Pocket ID now: unhealthy, ghcr.io/pocket-id/pocket-id:v2.20.0, 7 accounts");
-    expect(text).toContain("bivy pin reconciler <commit>");
+    expect(text).toContain("bivy pin <version>");
     expect(text).not.toContain("works right now");
     expect(text).toContain("✓ Stopping Pocket ID");
     expect(text).toContain("✓ Bringing the database back");

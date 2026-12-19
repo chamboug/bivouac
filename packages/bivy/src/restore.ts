@@ -391,7 +391,7 @@ async function restorePocketId(deps: RestoreDeps, request: RestoreRequest): Prom
     log("");
     log(`! Pocket ID was started on a new container on ${when(plan.deployedAt, deps.timeZone)}, after this copy.`);
     log("  If an update of Pocket ID broke it, a reconciler with the previous Pocket ID must run first");
-    log("  (runbook section 22: the image put back in the monorepo, then bivy pin reconciler <commit>): otherwise");
+    log("  (runbook section 22: the image put back in the monorepo, then bivy pin <version>): otherwise");
     log("  the new version migrates the restored database again. With the previous Pocket ID back, it failing");
     log("  to start until this restore is expected.");
     if (guide) {

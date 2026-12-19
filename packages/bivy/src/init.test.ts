@@ -140,7 +140,7 @@ function scriptedAsker(script: Script, log: (message: string) => void, asked: st
       return value;
     },
     async secret(spec) {
-      const value = script.secrets?.[spec.path.split("/").pop() ?? ""];
+      const value = { "updates-token": "github_pat_x", ...script.secrets }[spec.path.split("/").pop() ?? ""];
       if (!value) throw new AskError(`no secret ${spec.path}`);
       if (!existsSync(spec.path)) writeFileSync(spec.path, value, { mode: 0o600 });
       return value;
@@ -239,7 +239,7 @@ function setup(script: Script, overrides: Partial<InitDependencies> = {}) {
   return { deps, provider, server, written, logs, asked, dir, bare, config, home, git };
 }
 
-const typedAll = () => ["apps.example.org", "stored", "apps.example.org", "done", "done"];
+const typedAll = () => ["apps.example.org", "stored", "apps.example.org", "done"];
 
 describeWithDocker("bivy init", () => {
   it("goes from an empty project to a running platform, asking for consent three times", async () => {
@@ -248,7 +248,7 @@ describeWithDocker("bivy init", () => {
     const packed = mkdtempSync(join(tmpdir(), "bivy-template-"));
     cpSync(TEMPLATE, packed, { recursive: true });
     renameSync(join(packed, ".gitignore"), join(packed, "gitignore"));
-    const run = setup({ answers: {}, typed: ["apps.example.com", "apps.example.org", "stored", "apps.exmple.org", "apps.example.org", "done", "done"] }, { template: packed });
+    const run = setup({ answers: {}, typed: ["apps.example.com", "apps.example.org", "stored", "apps.exmple.org", "apps.example.org", "done"] }, { template: packed });
     const state = await init(run.deps);
     rmSync(packed, { recursive: true, force: true });
     expect(readFileSync(join(run.dir, ".gitignore"), "utf8")).toBe(readFileSync(join(TEMPLATE, ".gitignore"), "utf8"));
@@ -264,11 +264,11 @@ describeWithDocker("bivy init", () => {
     const recipient = /age1[0-9a-z]{58}/.exec(readFileSync(join(run.dir, ".sops.yaml"), "utf8"))?.[0];
     expect(readFileSync(run.deps.ageKeyFile, "utf8")).toContain(`# public key: ${recipient}`);
     const plain = parse(dockerSops.decrypt(readFileSync(join(run.dir, "secrets", "platform.sops.yaml"), "utf8"), readFileSync(run.deps.ageKeyFile))) as Record<string, unknown>;
-    expect(Object.keys(plain).sort()).toEqual(["master_secret", "pocket_id"]);
+    expect(Object.keys(plain).sort()).toEqual(["master_secret", "pocket_id", "updates"]);
     // The first-admin page was opened for this machine's address only, then closed again.
     const log = run.git(run.bare, ["log", "--format=%s", "main"]).stdout.trim().split("\n");
-    expect(log).toEqual(["Close Pocket ID's first-admin page (bivy init, D15)", "Open Pocket ID's first-admin page to the owner's address (bivy init, D15)", "Bivouac instance, made by bivy init"]);
-    expect(run.git(run.bare, ["show", "main~1:platform.yml"]).stdout).toContain("setupFrom: 198.51.100.7");
+    expect(log).toEqual(["bivy configure updates", "Close Pocket ID's first-admin page (bivy init, D15)", "Open Pocket ID's first-admin page to the owner's address (bivy init, D15)", "Bivouac instance, made by bivy init"]);
+    expect(run.git(run.bare, ["show", "main~2:platform.yml"]).stdout).toContain("setupFrom: 198.51.100.7");
 
     // Hetzner: the order of the runbook, and the server's user-data holds the provisional key only.
     expect(run.provider.calls).toEqual(["projectProblems", "flatcarImage", "addresses", "firewall", "server"]);
@@ -282,7 +282,7 @@ describeWithDocker("bivy init", () => {
 
     // DNS: the wildcard and a DMARC, written only after the typed consent.
     expect(run.written).toEqual([{ type: "A", name: "*.apps", value: "203.0.113.10", ttl: 3600 }, { type: "TXT", name: "_dmarc", value: "v=DMARC1; p=none", ttl: 3600 }]);
-    expect(run.asked.filter((entry) => entry.startsWith("typed:"))).toEqual(["typed:apps.example.org", "typed:apps.example.org", "typed:stored", "typed:apps.example.org", "typed:apps.example.org", "typed:done", "typed:done"]);
+    expect(run.asked.filter((entry) => entry.startsWith("typed:"))).toEqual(["typed:apps.example.org", "typed:apps.example.org", "typed:stored", "typed:apps.example.org", "typed:apps.example.org", "typed:done"]);
     expect(run.logs.filter((line) => line.includes("not the domain: type it again"))).toHaveLength(2);
 
     // The age key is shown once, and the state file never holds a secret.
@@ -295,23 +295,22 @@ describeWithDocker("bivy init", () => {
     expect(summary(state)).toContain("bivy configure backups, bivy configure alerts, bivy configure mail, bivy configure images. Without backups, keep no real data on it");
   }, 120_000);
 
-  it("ends by asking for Renovate on the instance repo, and carries on there after Ctrl-C", async () => {
-    // Everything typed but the last word: the person stops at the Renovate step.
-    const run = setup({ answers: {}, typed: ["apps.example.org", "stored", "apps.example.org", "done", "installed"] });
-    await expect(init(run.deps)).rejects.toThrow(/cancelled/);
+  it("ends with the token the server asks for its updates with, and carries on there", async () => {
+    // Everything but that token: the person stops there.
+    const run = setup({ answers: {}, typed: ["apps.example.org", "stored", "apps.example.org", "done"], secrets: { "updates-token": "" } });
+    await expect(init(run.deps)).rejects.toThrow(/updates-token/);
     const shown = run.logs.join("\n");
-    expect(shown).toContain("https://github.com/apps/renovate/installations/new");
-    expect(shown).toContain('"Only select repositories", pick example/bivouac-platform alone');
-    expect(run.logs).toContain("  not 'done': install it first, or Ctrl-C to stop (bivy init carries on here next time).");
+    expect(shown).toContain("https://github.com/settings/personal-access-tokens/new?");
+    expect(shown).toContain('"Only select repositories" and pick example/bivouac-platform alone');
     expect(existsSync(run.deps.stateFile)).toBe(true);
 
     const servers = run.provider.calls.filter((call) => call === "server").length;
-    const asked = run.asked.length;
-    run.deps.asker = scriptedAsker({ answers: {}, typed: ["done"] }, (message) => run.logs.push(message), run.asked);
+    run.deps.asker = scriptedAsker({ answers: {}, typed: [], secrets: { "updates-token": "github_pat_x" } }, (message) => run.logs.push(message), run.asked);
     await init(run.deps);
-    expect(run.asked.slice(asked).filter((entry) => entry.startsWith("typed:"))).toEqual(["typed:done"]);
     expect(run.provider.calls.filter((call) => call === "server")).toHaveLength(servers);
     expect(existsSync(run.deps.stateFile)).toBe(false);
+    const pushed = run.git(run.dir, ["log", "--format=%s", "origin/main"]).stdout.split("\n")[0];
+    expect(pushed).toBe("bivy configure updates");
   }, 120_000);
 
   it("creates nothing without the typed confirmation: a typo asks again, Ctrl-C stops", async () => {
@@ -372,7 +371,7 @@ describeWithDocker("bivy init", () => {
     run.deps.asker = scriptedAsker({ answers: {}, typed: ["apps.example.org", "done", "done"] }, () => {}, run.asked);
     await init(run.deps);
     expect(typedBefore).toBe(2);
-    expect(run.asked.filter((entry) => entry.startsWith("typed:"))).toEqual(["typed:apps.example.org", "typed:done", "typed:done"]);
+    expect(run.asked.filter((entry) => entry.startsWith("typed:"))).toEqual(["typed:apps.example.org", "typed:done"]);
     expect(run.provider.servers).toBe(1);
     // The resumed run found the server it had sent, and sent no other.
     expect(run.provider.userDatas[1]).toBeUndefined();

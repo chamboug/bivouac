@@ -41,6 +41,7 @@ When a password, key or token the platform uses has changed at its provider, or 
 | `alerts.healthchecks.restore` | The same, for the restore test check. | Nothing restarts: the next ping goes there. |
 | `ghcr.username` | The GitHub account the server uses to pull images from GitHub's container registry: its login, letters, digits and dashes. | Nothing restarts: the next pull of a private image uses it. |
 | `ghcr.token` | That account's token: a classic GitHub token with `read:packages` only. `bivy` checks it with GitHub, as [`bivy configure images`](../configure/) does, and that it belongs to `ghcr.username`. | Nothing restarts: the next pull of a private image uses it. |
+| `updates.github_token` | The token the server asks for its updates with: a fine-grained GitHub token, on your instance repository alone, with Actions on Read and write. [`bivy configure updates`](../configure/#updates) shows where to make one. | Nothing restarts: the server uses it on its next working day. |
 
 If the key to your backup storage changed, change `backup.b2_key_id` and `backup.b2_application_key` one after the other, push once, then run `bivy backup` to prove the new key works.
 

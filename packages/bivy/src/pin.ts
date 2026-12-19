@@ -1,17 +1,18 @@
-// `bivy pin reconciler|status <commit>` (D106): moves one platform image to
-// the version CI published for a commit, pinned by the digest of what the
-// registry serves for its tag, as `docker buildx imagetools inspect` reports it.
-// Written with the release tag of the same digest (`v1.0.<n>`), the one
-// Renovate orders in the instance repo (D109).
+// `bivy pin <version|commit>` and `bivy pin latest` (D106, D115 part 8): writes
+// the version of Bivouac the platform runs, pinned by the digest of what the
+// registry serves, and marks it as held so that updates leave it alone.
+// `latest` takes the newest release and the mark away. One version names every
+// part: the reconciler's image carries the digests of the others.
 import { createHash } from "node:crypto";
+import { readReleases, readVersionLine, releasesUrl } from "@bivouacjs/core";
 import { failed } from "./say.js";
 
 export class PinError extends Error {}
 
-export type Part = "reconciler" | "status";
-
-/** The package each part names, under the owner already in platform.yml. */
-const PACKAGES: Record<Part, string> = { reconciler: "bivouac-reconciler", status: "bivouac-status" };
+/** The package that names a version of Bivouac, under the owner already in platform.yml. */
+const PACKAGE = "bivouac-reconciler";
+/** Read by the server and by the update workflow (`readVersionLine`). */
+const HELD = "held by bivy pin";
 
 /**
  * What a tag may point to. CI pushes a multi-architecture index; a plain
@@ -42,41 +43,39 @@ export interface ImageLine {
   owner: string;
 }
 
-const IMAGE_LINE = /^(\s+image:\s*)(["']?)([^"'\s#]+)\2(\s*(?:#.*)?)$/;
+const IMAGE_LINE = /^(\s+image:\s*)(["']?)([^"'\s#]+)\2\s*(?:#\s*(.*))?$/;
 
 /**
- * The `image:` line of the top-level `reconciler:` or `status:` block, found
- * as text: the file is never re-serialized (D48), so comments and layout stay.
+ * The `image:` line of the top-level `reconciler:` block, found as text: the
+ * file is never re-serialized (D48), so comments and layout stay.
  */
-export function findImageLine(text: string, part: Part): ImageLine {
+export function findImageLine(text: string): ImageLine {
   const lines = text.split("\n");
-  const start = lines.findIndex((line) => new RegExp(`^${part}:\\s*(#.*)?$`).test(line));
-  if (start === -1) {
-    throw new PinError(
-      part === "status"
-        ? "platform.yml has no status block: turning the status page on is runbook section 17, then bivy pin moves it."
-        : "platform.yml has no reconciler block.",
-    );
-  }
+  const start = lines.findIndex((line) => /^reconciler:\s*(#.*)?$/.test(line));
+  if (start === -1) throw new PinError("platform.yml has no reconciler block.");
   for (let index = start + 1; index < lines.length; index++) {
     const line = lines[index] ?? "";
     if (/^\S/.test(line) && !line.startsWith("#")) break; // the next top-level key
     const match = IMAGE_LINE.exec(line);
     if (!match) continue;
     const value = match[3] ?? "";
-    const image = new RegExp(`^ghcr\\.io/([a-z0-9][a-z0-9-]*)/${PACKAGES[part]}[:@]`).exec(value);
+    const image = new RegExp(`^ghcr\\.io/([a-z0-9][a-z0-9-]*)/${PACKAGE}[:@]`).exec(value);
     if (!image) {
-      throw new PinError(`${part}.image is '${value}', not ghcr.io/<owner>/${PACKAGES[part]}: bivy pin only moves the platform's own image.`);
+      throw new PinError(`reconciler.image is '${value}', not ghcr.io/<owner>/${PACKAGE}: bivy pin only moves the platform's own image.`);
     }
     return { index, value, owner: image[1] ?? "" };
   }
-  throw new PinError(`platform.yml has no ${part}.image line bivy can read (one line, 'image: <value>').`);
+  throw new PinError("platform.yml has no reconciler.image line bivy can read (one line, 'image: <value>').");
 }
 
-/** The file with only that line's value changed. */
-export function replaceImage(text: string, line: ImageLine, image: string): string {
+/** The file with only that line changed: its value, and the mark that holds it there. A comment already on it stays. */
+export function replaceImage(text: string, line: ImageLine, image: string, held: boolean): string {
   const lines = text.split("\n");
-  lines[line.index] = (lines[line.index] ?? "").replace(IMAGE_LINE, (_all, before: string, quote: string, _old: string, after: string) => `${before}${quote}${image}${quote}${after}`);
+  lines[line.index] = (lines[line.index] ?? "").replace(IMAGE_LINE, (_all, before: string, quote: string, _old: string, comment = "") => {
+    const own = String(comment).replace(/^held\b(?: by bivy pin)?[;,]?\s*/, "").trim();
+    const words = [...(held ? [HELD] : []), ...(own ? [own] : [])].join("; ");
+    return `${before}${quote}${image}${quote}${words ? ` # ${words}` : ""}`;
+  });
   return lines.join("\n");
 }
 
@@ -124,11 +123,11 @@ async function manifestDigest(fetch: Fetch, token: string, repository: string, t
 export async function resolveDigest(fetch: Fetch, owner: string, name: string, tag: string): Promise<string> {
   const repository = `${owner}/${name}`;
   const digest = await manifestDigest(fetch, await pullToken(fetch, repository), repository, tag);
-  if (!digest) throw new PinError(`No ${tag} for ghcr.io/${repository}: CI has not published that commit (yet), or it is not a commit of main.`);
+  if (!digest) throw new PinError(`No ${tag} for ghcr.io/${repository}: not a release, or a commit whose image CI has not published (yet).`);
   return digest;
 }
 
-/** A release (`npm run release:platform`, D115) has a `v1.0.<n>` tag too, which Renovate can order (D109). */
+/** A release (`npm run release:platform`, D115) has a `v1.0.<n>` tag too, which can be put in order. */
 const RELEASE_TAG = /^v(\d+)\.(\d+)\.(\d+)$/;
 /** Release tags looked at, newest first, before giving up: the one wanted is nearly always the newest. */
 const RELEASE_LOOKUPS = 20;
@@ -189,24 +188,48 @@ export interface PinDependencies {
   log: (line: string) => void;
 }
 
+/** The version asked for, as it is written: its tag and digest. */
+async function wanted(fetch: Fetch, owner: string, target: string): Promise<{ tag: string; digest: string }> {
+  if (target === "latest") {
+    const response = await fetch(releasesUrl(owner), { signal: AbortSignal.timeout(30_000) });
+    if (!response.ok) throw new PinError(`The list of releases answered ${response.status} (${releasesUrl(owner)}): nothing was changed.`);
+    let newest;
+    try {
+      newest = readReleases(await response.text())[0];
+    } catch {
+      throw new PinError("The list of releases cannot be read: nothing was changed.");
+    }
+    if (!newest) throw new PinError("No release of Bivouac yet: nothing was changed.");
+    return { tag: `v${newest.version}`, digest: newest.digest };
+  }
+  const version = /^v?(\d+\.\d+\.\d+)$/.exec(target)?.[1];
+  if (version) return { tag: `v${version}`, digest: await resolveDigest(fetch, owner, PACKAGE, `v${version}`) };
+  const tag = tagFor(target);
+  const digest = await resolveDigest(fetch, owner, PACKAGE, tag);
+  // Written with its release tag when it has one: the version is then readable.
+  return { tag: (await findReleaseTag(fetch, owner, PACKAGE, digest)) ?? tag, digest };
+}
+
 /** Finds the digest, writes the line, validates (or puts the file back), and says the way back. */
-export async function pin(dependencies: PinDependencies, part: string | undefined, commit: string | undefined): Promise<number> {
+export async function pin(dependencies: PinDependencies, args: string[]): Promise<number> {
   const { log } = dependencies;
   try {
-    if (part !== "reconciler" && part !== "status") throw new PinError("Which image? bivy pin reconciler <commit>, or bivy pin status <commit>.");
-    if (!commit) throw new PinError(`Which version? bivy pin ${part} <commit>: a commit of the monorepo's main, whose CI is green.`);
-    const tag = tagFor(commit);
+    const [target, ...more] = args;
+    if (!target || more.length > 0) {
+      const old = target === "reconciler" || target === "status" ? " One version now names the reconciler and the status page together." : "";
+      throw new PinError(`Which version? bivy pin <version> (like 1.0.130), bivy pin <commit>, or bivy pin latest.${old}`);
+    }
     const original = dependencies.read();
-    const line = findImageLine(original, part);
-    const digest = await resolveDigest(dependencies.fetch, line.owner, PACKAGES[part], tag);
-    // Written with its release tag, so Renovate can follow it (D109).
-    const release = await findReleaseTag(dependencies.fetch, line.owner, PACKAGES[part], digest);
-    const image = `ghcr.io/${line.owner}/${PACKAGES[part]}:${release ?? tag}@${digest}`;
-    if (image === line.value) {
-      log(`✓ ${part}.image is already ${image}: nothing to change.`);
+    const line = findImageLine(original);
+    const { tag, digest } = await wanted(dependencies.fetch, line.owner, target);
+    const image = `ghcr.io/${line.owner}/${PACKAGE}:${tag}@${digest}`;
+    const held = target !== "latest";
+    const wasHeld = readVersionLine(original)?.held === true;
+    if (image === line.value && held === wasHeld) {
+      log(`✓ reconciler.image is already ${image}${held ? ", held there" : ""}: nothing to change.`);
       return 0;
     }
-    dependencies.write(replaceImage(original, line, image));
+    dependencies.write(replaceImage(original, line, image, held));
     let valid = false;
     try {
       valid = dependencies.validate() === 0;
@@ -218,21 +241,18 @@ export async function pin(dependencies: PinDependencies, part: string | undefine
       return 1;
     }
     log("");
-    log(`✓ ${part}.image in platform.yml:`);
-    log(`  was  ${line.value}`);
-    log(`  now  ${image}`);
+    log(`✓ reconciler.image in platform.yml:`);
+    log(`  was  ${line.value}${wasHeld ? " (held)" : ""}`);
+    log(`  now  ${image}${held ? " (held)" : ""}`);
     log("");
-    if (!release) {
-      log(`! ${tag} has no release tag (v<x.y.z>): it is not a release, and Renovate cannot follow`);
-      log(`  this version, and leaves ${part}.image alone until a newer one is pinned.`);
-    }
+    log(held ? "Held: no update, security fixes included, reaches the server until: bivy pin latest" : "The server takes the next versions by itself.");
     log("Nothing is committed or pushed: the server moves once this change is on main.");
-    log(`The way back: write the "was" value back in ${part}.image, then commit and push.`);
+    log(`The way back: git checkout platform.yml before the commit, git revert after it.`);
     return 0;
   } catch (error) {
     if (!(error instanceof PinError)) {
       if (error instanceof Error && (error.name === "TimeoutError" || error instanceof TypeError)) {
-        log(`✗ GHCR could not be reached (${error.message}): nothing was changed.`);
+        log(`✗ GitHub could not be reached (${error.message}): nothing was changed.`);
         return 1;
       }
       throw error;

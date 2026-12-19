@@ -13,5 +13,4 @@ These words appear in what `bivy` prints. Each is explained in one line.
 | Manifest | The file `apps/<app>.yml` that tells the server to run an app. |
 | Pass | One round of the reconciler: it runs every minute. |
 | Reconciler | The program on your server that reads your instance repository every minute and makes the server match it: apps, databases, certificates and backups. |
-| Renovate | The tool that opens, once a month, the pull requests that update the platform. |
 | SOPS | The tool that encrypts the values of the secrets files and leaves their names readable. |

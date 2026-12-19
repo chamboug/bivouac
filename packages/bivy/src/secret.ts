@@ -59,6 +59,7 @@ export const SETTABLE: Readonly<Record<string, { effect: string; check?: (value:
   "alerts.healthchecks.restore": { effect: NEXT_PING, check: HTTPS_URL },
   "ghcr.username": { effect: NEXT_PULL, check: GITHUB_LOGIN },
   "ghcr.token": { effect: NEXT_PULL },
+  "updates.github_token": { effect: "No container restarts: the server uses it on its next working day.", check: (value) => (/^github_pat_[A-Za-z0-9_]+$/.test(value) ? undefined : "is not a fine-grained GitHub token (github_pat_…)") },
 };
 
 /** Values of the file that are never changed one at a time, and why. */

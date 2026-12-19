@@ -111,6 +111,25 @@ describeWithDocker("bivy configure", () => {
     await expect(configurePart(deps, repo.root, "images")).rejects.toThrow(/already set up.*bivy secret set ghcr.token/);
   }, 120_000);
 
+  it("adds the token the server asks for its updates with, checked on the instance repo", async () => {
+    const repo = instance();
+    const asked: string[] = [];
+    const github = (async (url: string) => {
+      asked.push(url);
+      return new Response(null, { status: 204 });
+    }) as unknown as typeof fetch;
+    const deps: ConfigureDependencies = {
+      ask: asker({}, { "updates-token": "github_pat_x" }), config: (name) => join(repo.config, name), fetch: github, checkSmtp: async () => {}, now: Date.now,
+      sops: dockerSops, identity: () => repo.key, checkout: () => [], git: repo.git, showOnce: async () => {},
+    };
+    expect(await configurePart(deps, repo.root, "updates")).toBe("the server takes new versions of Bivouac by itself");
+    expect(asked).toEqual(["https://api.github.com/repos/example/bivouac-platform/actions/workflows/update.yml/enable"]);
+    const secrets = parse(dockerSops.decrypt(readFileSync(join(repo.root, "secrets", "platform.sops.yaml"), "utf8"), repo.key)) as Record<string, unknown>;
+    expect(secrets.updates).toEqual({ github_token: "github_pat_x" });
+    expect(existsSync(join(repo.config, "updates-token"))).toBe(false);
+    await expect(configurePart(deps, repo.root, "updates")).rejects.toThrow(/already set up.*bivy secret set updates.github_token/);
+  }, 120_000);
+
   it("pushes nothing from a checkout that is not exactly origin/main", async () => {
     const repo = instance();
     const deps = {
