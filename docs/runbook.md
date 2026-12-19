@@ -440,6 +440,10 @@ ssh "${O[@]}" core@<ipv4> '<command>'
    then `sudo systemctl daemon-reload` (no restart needed: it applies at the
    next start). Way back: remove both, `daemon-reload`.
 
+   **A server installed before 19 December 2026** has a script that does not
+   know `v1.0.<n>` versions and never goes back from one (D61): replace
+   `/opt/bivouac/reconciler-trial` the same way. No restart.
+
 ## 9. DNS (consent)
 
 Through the OVH API: `POST /domain/zone/<zone>/record` with

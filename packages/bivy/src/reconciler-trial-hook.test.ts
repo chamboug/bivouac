@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import { reconcilerImageSchema } from "@bivouacjs/core";
 
 /**
  * The host script that rolls the reconciler back when a new version keeps
@@ -93,6 +94,29 @@ describeWithDocker("reconciler trial hook (script)", { timeout: 120_000 }, () =>
       "image.env": `BIVOUAC_RECONCILER_IMAGE=${OLD}`,
       "refused.env": `BIVOUAC_REFUSED_IMAGE=${NEW}`,
     });
+  });
+
+  // The script once knew only `sha-` tags while platform.yml already named
+  // `v1.0.<n>` ones: no rollback at all, without a word (D61).
+  it("goes back whatever the form platform.yml accepts for an image", () => {
+    const name = "ghcr.io/example/bivouac-reconciler";
+    const digest = (letter: string) => `@sha256:${letter.repeat(64)}`;
+    for (const [previous, candidate] of [
+      [`${name}:v1.0.124${digest("a")}`, `${name}:v1.0.125${digest("b")}`],
+      [`${name}:sha-1111111${digest("a")}`, `${name}:v2.10.0${digest("b")}`],
+      [`${name}:v1.0.124`, `${name}:v1.0.125`],
+      [`${name}${digest("a")}`, `${name}${digest("b")}`],
+    ] as const) {
+      expect([previous, candidate].every((image) => reconcilerImageSchema.safeParse(image).success)).toBe(true);
+      const result = run({
+        "image.env": `BIVOUAC_RECONCILER_IMAGE=${candidate}\n`,
+        "trial.env": `BIVOUAC_TRIAL_IMAGE=${candidate}\nBIVOUAC_PREVIOUS_IMAGE=${previous}\n`,
+        "trial.starts": "3\n",
+      });
+      expect(result.output).toBe(`${candidate} failed 3 starts: back to ${previous}`);
+      expect(result.files["image.env"]).toBe(`BIVOUAC_RECONCILER_IMAGE=${previous}`);
+      expect(result.files["refused.env"]).toBe(`BIVOUAC_REFUSED_IMAGE=${candidate}`);
+    }
   });
 
   it("forgets a trial that does not name the version being started", () => {
