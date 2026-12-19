@@ -166,7 +166,8 @@ export async function ensureApp(context: AppContext, app: AppManifest, platformA
   if (result === "unchanged") {
     if (refused) return { name: app.name, routed: true, changes, failure: wentBack(refused) };
     // On a server from before this record, or after a check cut short: only an image seen working is one to go back to.
-    if (record.good !== app.image && (await checkHealth(container, app)) === true) writeAppRecord(runtime.stateDir, app.name, { good: app.image });
+    // And a version refused before is tried again if the manifest returns to it later.
+    if ((record.good !== app.image || record.refused) && (await checkHealth(container, app)) === true) writeAppRecord(runtime.stateDir, app.name, { good: app.image });
     return { name: app.name, routed: true, changes };
   }
   try {

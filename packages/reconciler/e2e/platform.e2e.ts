@@ -537,6 +537,26 @@ describe("e1. a new version that does not start goes back to the previous one (D
     expect(runOnce(platform).logs).toContainEqual(expect.objectContaining({ message: "pass unchanged", changes: [] }));
   });
 
+  it("tries a refused version again when the manifest returns to it", () => {
+    platform.commit({ "apps/biblio.yml": manifest(BROKEN_APP_IMAGE) }, "the broken version once more");
+    expect(changesOf(runOnce(platform, SHORT_WAIT))).toHaveLength(2);
+    platform.commit({ "apps/biblio.yml": BIBLIO }, "reverted");
+    expect(runOnce(platform).status).toBe(0);
+    platform.commit({ "apps/biblio.yml": manifest(BROKEN_APP_IMAGE) }, "merged again");
+    expect(changesOf(runOnce(platform, SHORT_WAIT))).toHaveLength(2);
+    platform.commit({ "apps/biblio.yml": BIBLIO }, "fixed biblio");
+    expect(runOnce(platform).status).toBe(0);
+  });
+
+  it("stays on line when the new version cannot be downloaded", () => {
+    platform.commit({ "apps/biblio.yml": manifest("localhost:1/bivouac-nowhere:1") }, "a version no registry gives");
+    expect(runOnce(platform).status).toBe(1);
+    expect(image()).toBe(TEST_APP_IMAGE);
+    expect(throughCaddy(`biblio.${DOMAIN}`, "/api/health").status).toBe(200);
+    platform.commit({ "apps/biblio.yml": BIBLIO }, "fixed biblio");
+    expect(runOnce(platform).status).toBe(0);
+  });
+
   it("goes back too when Docker cannot even start the new one", () => {
     platform.commit({ "apps/biblio.yml": manifest(UNSTARTABLE_APP_IMAGE) }, "a version with no such command");
     const failed = runOnce(platform, SHORT_WAIT);

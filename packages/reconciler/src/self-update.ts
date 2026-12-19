@@ -289,7 +289,7 @@ export class SelfUpdater {
     if (days > STALE_AFTER_DAYS) {
       incidents.push({
         key: "reconciler:stale",
-        message: `The reconciler running here was built ${days} days ago: the monthly update of the base (Renovate) is stuck. Look at the open Renovate pull requests of the monorepo and the instance repo (D109).`,
+        message: `The reconciler running here was built ${days} days ago: no release of Bivouac was made since, or it does not reach this server. Look at the releases, then at the open Renovate pull requests of the monorepo and the instance repo (runbook section 21).`,
       });
     }
     return { incidents, checked: ["reconciler"] };

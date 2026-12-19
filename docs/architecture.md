@@ -117,7 +117,7 @@ TypeScript on Node LTS (`packages/reconciler`), image `ghcr.io/chamboug/bivouac-
 5. base services: networks, Postgres, Pocket ID, Caddy. A newer Pocket ID image is an upgrade (D115, `pocket-id-upgrade.ts`): Caddy answers "back in a few minutes" on the sign-in address, the database is copied (`pre-upgrade`), the new image starts; if it never becomes healthy, the copy and the previous reconciler come back by themselves;
 6. per app: database, role, extensions; OIDC client (and MCP client, D85) through Pocket ID's API; container with the right image, health-checked. A database in `postgres/known-databases.json` that disappeared stops its app instead of being created empty (D115);
 7. regenerates the Caddyfile and reloads Caddy;
-8. checks the metadata block, the disk, its own age (an image built more than 45 days ago means the monthly update is stuck, D109), and sends alerts and the heartbeat.
+8. checks the metadata block, the disk, its own age (an image built more than 45 days ago means no release was made, or the monthly update is stuck, D109), and sends alerts and the heartbeat.
 
 It also runs the nightly backup, the weekly retention and restore test (D74, D75), `restore-app` (D90), `restore-pocket-id` (D110; passes stop after Postgres while it runs or after it was interrupted), `restore-platform` (D91), and the internal API for the status page (D96). Beside it, through `docker exec`: `status` (what the status page shows, with the last pass it saves in `reconciler/last-pass.json`) and `backup-now` (D105). Any other command is refused, so an unknown one never starts a second loop; `bivy` checks the reconciler knows a command before sending it.
 

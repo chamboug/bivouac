@@ -246,7 +246,7 @@ describe("self-update", () => {
     expect(self.observation(now).incidents).toEqual([]);
     self.setBuiltAt(new Date("2027-01-14T11:00:00Z"));
     expect(self.observation(now)).toEqual({
-      incidents: [{ key: "reconciler:stale", message: expect.stringMatching(/built 46 days ago: the monthly update of the base \(Renovate\) is stuck/) }],
+      incidents: [{ key: "reconciler:stale", message: expect.stringMatching(/built 46 days ago: no release of Bivouac was made since/) }],
       checked: ["reconciler"],
     });
   });

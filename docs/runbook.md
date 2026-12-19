@@ -1276,7 +1276,8 @@ platform: read why before anything else.
   should start empty, take its name out of
   `/var/lib/bivouac/postgres/known-databases.json`, with the owner's consent.
 - "The reconciler running here was built N days ago": nothing moved for 45
-  days. Look at the PRs above, at Mend's status for the repos, and whether
+  days. First whether a release was made since (section 24), then look at the
+  PRs above, at Mend's status for the repos, and whether
   the instance's `platform.yml` still has a `v1.0.<n>` tag (a `sha-` tag
   written by hand stops Renovate: `bivy pin` again).
 - A backup that fails after an update: restic changed; it is not rolled
@@ -1294,10 +1295,13 @@ and the status page in `platform.yml` only.
 page of the monorepo, tick the "base images" update and press
 "Create/Rebase" (the checkbox bypasses `schedule`, verified in Renovate's
 source; the merge still waits for green CI and the weekday hours), then the
-same on the instance repo once CI has published. Or by hand: update the
+same on the instance repo once a release is made (section 24: CI alone
+publishes nothing Renovate sees). Or by hand: update the
 image in `packages/manifest/src/platform.ts` (tag and digest, `docker
-buildx imagetools inspect`), push to `main` once CI is green, then `bivy pin
-reconciler <commit>` and `bivy pin status <commit>` in the instance repo.
+buildx imagetools inspect`), push to `main`, make a release once CI is green,
+then `bivy pin reconciler <commit>` and `bivy pin status <commit>` in the
+instance repo. Without the release, `bivy pin` writes a `sha-` tag, which
+Renovate no longer moves.
 
 **A new kind of value in `platform.yml`** (a tag format, a field): the
 running reconciler reads it with its own schema. Move the server first to a
@@ -1344,9 +1348,11 @@ verified in Renovate's docs; `v?` because the docs do not say whether the
 { "matchPackageNames": ["ghcr.io/pocket-id/pocket-id"], "allowedVersions": "/^v?2\\.19\\./" }
 ```
 
-Push to `main`; once CI is green, `bivy pin reconciler <commit>` in the
-instance repo, commit and push. Always forward: an older `v1.0.<n>` pinned by
-hand would be moved again by Renovate between the 1st and the 10th. Within a
+Push to `main`; once CI is green, make a release (section 24), then `bivy pin
+reconciler <commit>` in the instance repo, commit and push. Quicker, and what
+the alert proposes: pin the Bivouac from before the update, and leave
+Renovate's pull request on the instance repo closed until a release holds the
+working Pocket ID, since it would move the older `v1.0.<n>` forward again. Within a
 minute the server runs the previous Pocket ID, which refuses today's
 database: Pocket ID keeps failing until step 3, as expected.
 
@@ -1371,7 +1377,7 @@ then swapped in one transaction; the replaced database kept as
 checked (a container still on another image than the reconciler names is
 removed instead, and the next pass creates it). While it runs, alerts about
 the pass and the apps stay open rather than resolved. By hand on the server:
-`docker exec bivouac-reconciler node packages/reconciler/dist/main.js restore-pocket-id [--list] [--snapshot <id> | --before <date>] [--yes]`.
+`docker exec bivouac-reconciler node packages/reconciler/dist/main.js restore-pocket-id [--list] [--snapshot <id> | --before <date> | --pre-upgrade] [--yes]`.
 
 **What is lost**, and is in the safety copy and the kept database: accounts,
 passkeys, invitations and groups changed since the copy, and every sign-in

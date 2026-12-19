@@ -114,6 +114,15 @@ describe("one alert per incident (D45)", () => {
     expect(messages).toEqual([expect.objectContaining({ title: "Bivouac: problem", message: "App recipes failed: unhealthy" })]);
   });
 
+  it("alerts anew when another version fails, or when the app goes down (D115)", async () => {
+    const { messages, passes } = setup();
+    const fails = (message: string, about: string): PassOutcome => ({ result: { status: "unchanged", commit: "abc", changes: [], failures: [{ app: "recipes", message, about }] } });
+    await passes(fails("B did not start", "b:up"), CONFIRMATIONS);
+    await passes(fails("C did not start", "c:up"), CONFIRMATIONS);
+    await passes(fails("nothing starts", "c:down"), CONFIRMATIONS);
+    expect(messages.filter((entry) => entry.title === "Bivouac: problem").map((entry) => entry.message)).toEqual(["App recipes failed: B did not start", "App recipes failed: C did not start", "App recipes failed: nothing starts"]);
+  });
+
   it("does not call an app fixed when the pass could not look at it", async () => {
     const { messages, passes } = setup();
     await passes(appFails, CONFIRMATIONS);

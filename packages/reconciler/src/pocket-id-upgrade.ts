@@ -33,8 +33,9 @@ import { deriveSecret, type PlatformSecrets } from "./secrets.js";
 
 /**
  * How long a new Pocket ID may take, in health timeouts (9 minutes with the
- * default): migrating must not be taken for failing. Under the 15 minutes the
- * heartbeat may stay silent, since the pass waits meanwhile.
+ * default): migrating must not be taken for failing. A working upgrade stays under
+ * the 15 minutes the heartbeat may be silent; one that is undone may go over,
+ * and the "silent server" alert then clears by itself.
  */
 const HEALTH_TIMEOUTS = 3;
 const DUMP_TIMEOUT = 10 * 60_000;

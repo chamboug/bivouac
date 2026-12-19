@@ -1,3 +1,4 @@
+import { appBeingRestored } from "./lock.js";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { appContainerName, type AppManifest } from "@bivouacjs/core";
@@ -55,7 +56,7 @@ export async function brokenByUpdate(runtime: Runtime, apps: AppManifest[], now 
   for (const name of record.apps) {
     const app = apps.find((entry) => entry.name === name);
     // Stopped on purpose meanwhile: its backup, or a restore.
-    if (!app || runtime.pausedApps.has(name)) continue;
+    if (!app || runtime.pausedApps.has(name) || appBeingRestored(runtime.stateDir) === name) continue;
     const state = await check(appContainerName(name), app);
     if (state !== true) broken.push({ app: name, message: `it was healthy before the update of Bivouac to ${record.image.replace(/@sha256:.*$/, "")}, and is not since: ${state}. Nothing was undone` });
   }

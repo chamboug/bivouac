@@ -48,12 +48,19 @@ export type Prepared =
   | { status: "valid"; commit: string; instance: Instance & { platform: NonNullable<Instance["platform"]> } }
   | { status: "invalid"; commit: string; errors: ValidationError[] };
 
+export interface PassFailure {
+  app: string;
+  message: string;
+  /** Which version of the app, and whether it still answers: when it changes, it is another problem, alerted anew. */
+  about?: string;
+}
+
 export type PassResult =
   | {
       status: "applied" | "unchanged";
       commit: string;
       changes: string[];
-      failures: { app: string; message: string }[];
+      failures: PassFailure[];
       backup?: BackupPlan;
       /** On a server being rebuilt (D91). */
       rebuild?: RebuildState;
@@ -186,7 +193,7 @@ export async function runPass(config: PassConfig, runtime: Runtime, selfUpdater?
     try {
       results.push(await ensureApp(context, app));
     } catch (error) {
-      results.push({ name: app.name, routed: false, changes: [], failure: (error as Error).message });
+      results.push({ name: app.name, routed: await isRunning(runtime, app), changes: [], failure: (error as Error).message });
     }
   }
   const status = statusApp(instance.platform);
@@ -203,7 +210,7 @@ export async function runPass(config: PassConfig, runtime: Runtime, selfUpdater?
         }),
       );
     } catch (error) {
-      results.push({ name: status.name, routed: false, changes: [], failure: (error as Error).message });
+      results.push({ name: status.name, routed: await isRunning(runtime, status), changes: [], failure: (error as Error).message });
     }
   }
   for (const result of results) changes.push(...result.changes);
@@ -212,7 +219,9 @@ export async function runPass(config: PassConfig, runtime: Runtime, selfUpdater?
   const { caddyfile } = generateCaddyfile(instance.platform, routed, instance.sites, { localCerts: test });
   await ensureCaddy(runtime, caddyfile, changes);
 
-  const failures = results.flatMap((result) => (result.failure ? [{ app: result.name, message: result.failure }] : []));
+  const failures: PassFailure[] = results.flatMap((result) => (result.failure
+    ? [{ app: result.name, message: result.failure, about: `${watched.find((app) => app.name === result.name)?.image}:${result.routed ? "up" : "down"}` }]
+    : []));
   // An app that already failed on its own is said once.
   failures.push(...(await brokenByUpdate(runtime, watched)).filter((entry) => !failures.some((failure) => failure.app === entry.app)));
   failures.push(...(await platformChecks(runtime, alertsProblem)));
@@ -310,8 +319,15 @@ async function reloadCaddy(runtime: Runtime, caddyfile: string): Promise<void> {
 /** The apps Caddy should keep serving in the middle of a pass: those that run (a failed one is stopped, D21). */
 async function runningApps(runtime: Runtime, apps: AppManifest[]): Promise<AppManifest[]> {
   const running: AppManifest[] = [];
-  for (const app of apps) {
-    if ((await runtime.docker.inspectContainer(appContainerName(app.name)))?.State.Running) running.push(app);
-  }
+  for (const app of apps) if (await isRunning(runtime, app)) running.push(app);
   return running;
+}
+
+/**
+ * Whether an app that met an error keeps its route: a registry or Pocket ID
+ * that does not answer must not take off line a version that still runs (a
+ * version that failed its health check is stopped, D21).
+ */
+async function isRunning(runtime: Runtime, app: AppManifest): Promise<boolean> {
+  return (await runtime.docker.inspectContainer(appContainerName(app.name)).catch(() => undefined))?.State.Running === true;
 }

@@ -537,6 +537,7 @@ export async function bringBack(deps: CommonDependencies, state: RunState, how: 
     } catch (error) {
       // A test goes on to its verdict, which names every app that does not start.
       if (how.mode !== "test" || !running(platform)) throw error;
+      deps.log(`  ${(error as Error).message}: going on, the verdict below says which`);
     }
   });
 }
@@ -571,11 +572,17 @@ async function restore(deps: RebuildDependencies, state: TestState, options: Tes
     }
     deps.log("  Pocket ID publishes the same signing keys as the real server");
     const broken: string[] = [];
+    // Without a health address, what Docker says is all there is.
+    const started = deps.remote(ipv4).run("docker ps --format '{{.Names}} {{.Status}}' --filter label=bivouac.managed=true").stdout;
     deps.log("");
     deps.log("Verdict, app by app:");
     for (const app of apps) {
-      const { status } = app.health === false ? { status: 200 } : deps.probe(`${app.name}.${platform.domain}`, ipv4, app.health);
-      if (status !== 200) {
+      const running = new RegExp(`^bivouac-app-${app.name} Up`, "m").test(started);
+      const { status } = app.health === false ? { status: running ? 200 : 0 } : deps.probe(`${app.name}.${platform.domain}`, ipv4, app.health);
+      if (app.health === false && !running) {
+        broken.push(app.name);
+        deps.log(`  ✗ ${app.name}: not running`);
+      } else if (status !== 200) {
         broken.push(app.name);
         // Failing on both sides, it is the app; on the test server only, it is what came back, or the new versions.
         const there = deps.probeReal(`${app.name}.${platform.domain}`, app.health as string).status;
