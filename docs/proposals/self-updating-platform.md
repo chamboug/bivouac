@@ -1,6 +1,6 @@
 # Proposal: a platform you never have to update
 
-Status: **decided by the owner on 6 Dec. 2026 as D115; steps 1 to 3 of its order of work are built on the branch `self-updating-platform` (19 Dec. 2026), except what only the owner can do; of step 4, parts 2 and 8 are built on the branch `instance-updates`, the packages (D116) on `app-packages`, parts 3 and 4 are not.** This file is its design. Rewritten on 19 Dec. 2026 around the normal case: what is built now, what waits for a need, and what happens when something fails. Part numbers are unchanged, since other documents cite them. The longer version, with every deferred detail, is in Git: `git show f8453e1:docs/proposals/self-updating-platform.md`.
+Status: **decided by the owner on 6 Dec. 2026 as D115; steps 1 to 3 of its order of work are built on the branch `self-updating-platform` (19 Dec. 2026), except what only the owner can do; of step 4, parts 2 and 8 are built, in no release yet, the packages (D116) on `app-packages`, parts 3 and 4 are not.** This file is its design. Rewritten on 19 Dec. 2026 around the normal case: what is built now, what waits for a need, and what happens when something fails. Part numbers are unchanged, since other documents cite them. The longer version, with every deferred detail, is in Git: `git show f8453e1:docs/proposals/self-updating-platform.md`.
 
 ## In normal times
 
