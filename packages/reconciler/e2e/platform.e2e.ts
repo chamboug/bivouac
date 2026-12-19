@@ -410,8 +410,21 @@ describe("d3. a person signs in to an app with a passkey, as from a phone (D109)
     expect(tokens.status, tokens.body).toBe(200);
     const idToken = json<{ id_token: string }>(tokens).id_token;
     const claims = JSON.parse(Buffer.from(idToken.split(".")[1] ?? "", "base64url").toString()) as { sub: string; nonce: string; groups: string[]; iss: string };
-    expect(claims).toMatchObject({ sub: userId, nonce: NONCE, iss: ORIGIN });
+    // Contract 1 (D115, part 9): the claims the apps' layers read, under these names.
+    expect(claims).toMatchObject({ sub: userId, nonce: NONCE, iss: ORIGIN, name: "With Passkey", email: "with-passkey@example.invalid" });
     expect(claims.groups).toContain("famille");
+  });
+
+  it("stays closed to strangers: no code by mail, no account without an invitation (D37, D115 part 1)", () => {
+    // The refusals by their own codes: a route that moved would answer 404, and prove nothing.
+    const stranger = new Visitor();
+    const code = stranger.request(AUTH, "/api/one-time-access-email", { json: { email: "with-passkey@example.invalid", redirectPath: "/" } });
+    expect([code.status, json<{ code: string }>(code).code]).toEqual([403, "one_time_access_disabled"]);
+    const signup = stranger.request(AUTH, "/api/signup", { json: { username: "stranger", firstName: "A", lastName: "Stranger", email: "stranger@example.invalid" } });
+    expect([signup.status, json<{ code: string }>(signup).code]).toEqual([403, "open_signup_disabled"]);
+    const settings = json<{ key: string; value: string }[]>(stranger.request(AUTH, "/api/application-configuration"));
+    const value = (key: string) => settings.find((setting) => setting.key === key)?.value;
+    expect([value("allowUserSignups"), value("emailOneTimeAccessAsUnauthenticatedEnabled")]).toEqual(["withToken", "false"]);
   });
 
   it("keeps someone outside the app's groups out, passkey or not", () => {
@@ -445,6 +458,15 @@ describe("e. app containers", () => {
     expect(env).toContain("TEST_CLIENT_ID=recettes");
     expect(env).toContain(`MCP_RESOURCE=https://recettes.${DOMAIN}/mcp`);
     expect(JSON.parse(throughCaddy(`biblio.${DOMAIN}`, "/env").body)).toEqual(["PORT"]);
+  });
+
+  it("lets an app add to its own tables at startup, through DATABASE_URL as it receives it (contract 1, D21)", () => {
+    // From the app's own network and with its own variable, as migrations run; twice, as at each start.
+    const url = inspect<ContainerState>("bivouac-app-recettes").Config.Env.find((entry) => entry.startsWith("DATABASE_URL="))?.slice("DATABASE_URL=".length) ?? "";
+    const migrate = () => run("docker", ["run", "--rm", "--platform", "linux/amd64", "--network", "container:bivouac-app-recettes", "--entrypoint", "psql", PLATFORM_IMAGES.postgres, url, "--quiet", "--tuples-only", "--no-align", "--set", "ON_ERROR_STOP=1", "--command",
+      "CREATE SCHEMA IF NOT EXISTS contract; CREATE TABLE IF NOT EXISTS contract.notes (id int PRIMARY KEY); ALTER TABLE contract.notes ADD COLUMN IF NOT EXISTS text text; INSERT INTO contract.notes VALUES (1, 'kept') ON CONFLICT DO NOTHING; SELECT text FROM contract.notes"]);
+    expect([migrate(), migrate()].map((result) => [result.status, result.stdout.trim()])).toEqual([[0, "kept"], [0, "kept"]]);
+    expect(run("docker", ["run", "--rm", "--platform", "linux/amd64", "--network", "container:bivouac-app-recettes", "--entrypoint", "psql", PLATFORM_IMAGES.postgres, url, "--command", "DROP SCHEMA contract CASCADE"]).status).toBe(0);
   });
 
   it("caps each app's memory, processes and Postgres sessions, and leaves the base services uncapped", () => {

@@ -356,6 +356,29 @@ describe("bivy rebuild --test (D91)", () => {
     await expect(rebuildTest(deps, options)).rejects.toThrow(/signing keys/);
   });
 
+  it("names every app that did not come back, compared with the real one, and says what is to be judged in the others", async () => {
+    const jwks = JSON.stringify({ keys: [{ kid: "k1", n: "abc" }] });
+    const { deps, server, logs } = setup({
+      probe: (host, _address, path) => ({ status: host.startsWith("biblio.") ? 502 : 200, body: path.includes("jwks") ? jwks : "ok" }),
+      appCode: (image) => ({ toJudge: image.includes("notes") ? ["Nuxt is 4.6.9, the newest is 4.7.1"] : [] }),
+    });
+    const instance = deps.instance!();
+    deps.instance = () => ({ ...instance, apps: [...instance.apps, ...["notes", "album"].map((name) => appManifestSchema.parse({ name, image: `ghcr.io/example/${name}:sha-1234567`, auth: "public" }))] });
+    // Their containers never show as running: the test still reaches its verdict.
+    let clock = Date.parse("2026-11-14T09:00:00Z");
+    deps.now = () => clock;
+    deps.sleep = async (ms) => void (clock += ms);
+    ageKeyArrives(server);
+    await expect(rebuildTest(deps, options)).rejects.toThrow(/^biblio did not come back/);
+    const verdict = logs.slice(logs.indexOf("Verdict, app by app:") + 1);
+    expect(verdict).toEqual([
+      "  ✗ biblio: answers 502 on /api/health (the real one: 200)",
+      "  ! notes: answers, to look at:",
+      "      Nuxt is 4.6.9, the newest is 4.7.1",
+      "  ✓ album: answers",
+    ]);
+  });
+
   it("cleans up only what carries the test label, and never the real platform", async () => {
     const { deps, hetzner, github } = setup();
     await expect(rebuildTest(deps, options)).rejects.toThrow(RebuildError);

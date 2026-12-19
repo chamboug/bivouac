@@ -95,7 +95,8 @@ export function buildImages(): void {
   if (run("docker", ["image", "inspect", PLATFORM_IMAGES.pocketId]).status !== 0) docker("pull", "--quiet", PLATFORM_IMAGES.pocketId);
   docker("tag", PLATFORM_IMAGES.pocketId, NEW_POCKET_ID);
   reconcilerWith(RECONCILER_NEW_POCKET_ID, PLATFORM_IMAGES.pocketId, NEW_POCKET_ID);
-  build(BAD_POCKET_ID, `FROM ${PLATFORM_IMAGES.postgres}\nENTRYPOINT ["sh", "-c", "psql \\"$(cat /run/secrets/bivouac/db_connection_string)\\" -c 'CREATE TABLE IF NOT EXISTS public.migrated_by_new(step int)'; sleep 3600"]\n`);
+  // The Postgres image is published for x86 only (D25), which a Mac has to be told.
+  build(BAD_POCKET_ID, `FROM --platform=linux/amd64 ${PLATFORM_IMAGES.postgres}\nENTRYPOINT ["sh", "-c", "psql \\"$(cat /run/secrets/bivouac/db_connection_string)\\" -c 'CREATE TABLE IF NOT EXISTS public.migrated_by_new(step int)'; sleep 3600"]\n`);
   reconcilerWith(RECONCILER_BAD_POCKET_ID, PLATFORM_IMAGES.pocketId, BAD_POCKET_ID);
   docker("tag", TEST_APP_IMAGE, STATUS_IMAGE);
 }

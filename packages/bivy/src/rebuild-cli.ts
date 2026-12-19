@@ -5,6 +5,7 @@ import { resolve4 } from "node:dns/promises";
 import * as prompts from "@clack/prompts";
 import { loadInstance } from "@bivouacjs/core";
 import { AgeKeyError, keepIdentity, pastedIdentity } from "./agekey.js";
+import { codeReader } from "./app-code.js";
 import { CredentialError, credential, readCredential } from "./credentials.js";
 import { GitHub, repositoryPath } from "./github.js";
 import { Cancelled, type Guide } from "./guide.js";
@@ -148,6 +149,7 @@ async function testRebuild(root: string, values: Values, hetznerToken: (path: st
     ageKey: age.get,
     prepareAgeKey: age.prepare,
     probe: (host: string, address: string, path: string) => curlProbe(host, address, path, true),
+    appCode: codeReader(),
     probeReal: (host: string, path: string) => curlProbe(host, undefined, path, false),
     stateFile,
     knownHosts,

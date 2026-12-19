@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { dirname } from "node:path";
 import { spawnSync } from "node:child_process";
 import { AUTH_SUBDOMAIN, loadInstance, type AppManifest, type PlatformConfig, type SshKeys } from "@bivouacjs/core";
+import type { CodeReport } from "./app-code.js";
 import { GitHub, repositoryPath } from "./github.js";
 import { Hetzner, orderableTypes, type FirewallRule, type Image, type Labels } from "./hetzner.js";
 import { HOST_KEY_PATH, keyPart, withHostKey, type HostKeyPair } from "./hostkey.js";
@@ -90,6 +91,8 @@ export interface RebuildDependencies {
   probe: (host: string, address: string, path: string) => { status: number; body: string };
   /** The same request to the real platform, read only. */
   probeReal: (host: string, path: string) => { status: number; body: string };
+  /** What is worth a look in the code of an app, from its image's name (app-code.ts). */
+  appCode?: ((image: string) => CodeReport) | undefined;
   stateFile: string;
   knownHosts: string;
   log: (message: string) => void;
@@ -523,11 +526,18 @@ export async function bringBack(deps: CommonDependencies, state: RunState, how: 
     }
   });
   await step(deps, state, "Pocket ID and the apps", async () => {
-    const expected = ["bivouac-pocket-id", "bivouac-caddy", ...apps.map((app) => `bivouac-app-${app.name}`)];
-    await waitUntil(deps, "Pocket ID and the apps", 15 * 60_000, () => {
-      const names = remote.run("docker ps --format '{{.Names}} {{.Status}}' --filter label=bivouac.managed=true").stdout;
-      return expected.every((name) => new RegExp(`^${name} Up`, "m").test(names)) && !/\(health: starting\)|\(unhealthy\)/.test(names);
-    });
+    const platform = ["bivouac-pocket-id", "bivouac-caddy"];
+    const expected = [...platform, ...apps.map((app) => `bivouac-app-${app.name}`)];
+    const running = (wanted: string[]) => {
+      const lines = remote.run("docker ps --format '{{.Names}} {{.Status}}' --filter label=bivouac.managed=true").stdout.split("\n");
+      return wanted.every((name) => lines.some((line) => line.startsWith(`${name} Up`) && !/\(health: starting\)|\(unhealthy\)/.test(line)));
+    };
+    try {
+      await waitUntil(deps, "Pocket ID and the apps", 15 * 60_000, () => running(expected));
+    } catch (error) {
+      // A test goes on to its verdict, which names every app that does not start.
+      if (how.mode !== "test" || !running(platform)) throw error;
+    }
   });
 }
 
@@ -560,12 +570,22 @@ async function restore(deps: RebuildDependencies, state: TestState, options: Tes
       throw new RebuildError("Pocket ID on the test server does not publish the real signing keys: its data or ENCRYPTION_KEY did not come back");
     }
     deps.log("  Pocket ID publishes the same signing keys as the real server");
+    const broken: string[] = [];
+    deps.log("");
+    deps.log("Verdict, app by app:");
     for (const app of apps) {
-      if (app.health === false) continue;
-      const answer = deps.probe(`${app.name}.${platform.domain}`, ipv4, app.health);
-      if (answer.status !== 200) throw new RebuildError(`${app.name} answers ${answer.status} on ${app.health}`);
-      deps.log(`  ${app.name}: ${app.health} answers 200 through Caddy`);
+      const { status } = app.health === false ? { status: 200 } : deps.probe(`${app.name}.${platform.domain}`, ipv4, app.health);
+      if (status !== 200) {
+        broken.push(app.name);
+        // Failing on both sides, it is the app; on the test server only, it is what came back, or the new versions.
+        const there = deps.probeReal(`${app.name}.${platform.domain}`, app.health as string).status;
+        deps.log(`  ✗ ${app.name}: ${status === 0 ? "does not answer" : `answers ${status}`} on ${app.health} (the real one: ${there === 0 ? "no answer" : there})`);
+      }
+      const toJudge = deps.appCode?.(app.image).toJudge ?? [];
+      if (status === 200) deps.log(`  ${toJudge.length === 0 ? "✓" : "!"} ${app.name}: ${app.health === false ? "started, it has no health address" : "answers"}${toJudge.length === 0 ? "" : ", to look at:"}`);
+      for (const line of toJudge) deps.log(`      ${line}`);
     }
+    if (broken.length > 0) throw new RebuildError(`${broken.join(", ")} did not come back on the test server. Run the test again to check once more, or delete the server with --cleanup.`);
   });
 }
 
