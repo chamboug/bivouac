@@ -10,6 +10,10 @@ const injected = Object.keys(process.env).filter((name) =>
   /^(PORT|DATABASE_URL|OIDC_|MCP_|SMTP_|TEST_|BIVOUAC_|SESSION_|APP_SECRET_)/.test(name),
 );
 
+// Leaves at once when asked: as process 1 it would otherwise ignore the
+// signal, and every replacement would wait for Docker to kill it.
+process.on("SIGTERM", () => process.exit(0));
+
 let failing = Boolean(process.env.TEST_FAIL_HEALTH);
 
 createServer((request, response) => {

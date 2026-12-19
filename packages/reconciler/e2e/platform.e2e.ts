@@ -90,6 +90,9 @@ interface ContainerState {
 const changesOf = (pass: PassOutput) =>
   (pass.logs.find((line) => line.message.startsWith("pass ")) as { changes?: string[] } | undefined)?.changes ?? [];
 
+/** For a pass expected to find an app that never answers: the test app answers within a second. */
+const SHORT_WAIT = { env: { BIVOUAC_HEALTH_TIMEOUT: "15" } };
+
 let platform: Platform;
 let first: PassOutput;
 
@@ -486,7 +489,7 @@ describe("e. app containers", () => {
 
   it("does not route a new version that fails its health check, and does not retry it", () => {
     platform.commit({ "apps/biblio.yml": `${BIBLIO}env: { TEST_FAIL_HEALTH: "1" }\n` }, "broken biblio");
-    const failed = runOnce(platform);
+    const failed = runOnce(platform, SHORT_WAIT);
     expect(failed.status).toBe(1);
     expect(failed.logs).toContainEqual(expect.objectContaining({ message: "app failed", app: "biblio" }));
     expect(inspect<ContainerState>("bivouac-app-biblio").State.Running).toBe(false);
@@ -510,7 +513,7 @@ describe("e1. a new version that does not start goes back to the previous one (D
 
   it("brings the previous image back, serves it, says so, and does not try the new one again", () => {
     platform.commit({ "apps/biblio.yml": manifest(BROKEN_APP_IMAGE) }, "a broken version of biblio");
-    const failed = runOnce(platform);
+    const failed = runOnce(platform, SHORT_WAIT);
     expect(failed.status).toBe(1);
     expect(failed.logs).toContainEqual(expect.objectContaining({ message: "app failed", app: "biblio", error: expect.stringMatching(/bivouac-test-app:broken did not start .*answering HTTP 500.*the previous one, bivouac-test-app:dev, is back/) }));
     expect(image()).toBe(TEST_APP_IMAGE);
@@ -525,7 +528,7 @@ describe("e1. a new version that does not start goes back to the previous one (D
 
   it("tries again once the manifest changes, and forgets the failure once a version works", () => {
     platform.commit({ "apps/biblio.yml": manifest(BROKEN_APP_IMAGE, 'env: { TEST_OTHER: "1" }\n') }, "the same version, other settings");
-    const again = runOnce(platform);
+    const again = runOnce(platform, SHORT_WAIT);
     expect(changesOf(again)).toEqual(["container bivouac-app-biblio recreated", "container bivouac-app-biblio recreated"]);
     expect(image()).toBe(TEST_APP_IMAGE);
 
@@ -536,7 +539,7 @@ describe("e1. a new version that does not start goes back to the previous one (D
 
   it("goes back too when Docker cannot even start the new one", () => {
     platform.commit({ "apps/biblio.yml": manifest(UNSTARTABLE_APP_IMAGE) }, "a version with no such command");
-    const failed = runOnce(platform);
+    const failed = runOnce(platform, SHORT_WAIT);
     expect(failed.logs).toContainEqual(expect.objectContaining({ message: "app failed", app: "biblio", error: expect.stringMatching(/bivouac-test-app:unstartable did not start .*the previous one, bivouac-test-app:dev, is back/) }));
     expect(image()).toBe(TEST_APP_IMAGE);
     expect(throughCaddy(`biblio.${DOMAIN}`, "/api/health").status).toBe(200);
@@ -546,7 +549,7 @@ describe("e1. a new version that does not start goes back to the previous one (D
 
   it("with nothing that worked before, the app stays stopped", () => {
     platform.commit({ "apps/nouvelle.yml": `name: nouvelle\nimage: ${BROKEN_APP_IMAGE}\nauth: public\n` }, "a new app, broken");
-    expect(runOnce(platform).status).toBe(1);
+    expect(runOnce(platform, SHORT_WAIT).status).toBe(1);
     expect(inspect<ContainerState>("bivouac-app-nouvelle").State.Running).toBe(false);
     platform.commit({ "apps/nouvelle.yml": null }, "remove it");
     docker("rm", "--force", "bivouac-app-nouvelle");
