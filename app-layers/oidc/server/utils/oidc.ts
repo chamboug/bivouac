@@ -16,6 +16,11 @@ function required(name: string): string {
   return value;
 }
 
+/** Whether the platform gave this app what its sign-in needs: part of the app's health. */
+export function signInConfigured(): boolean {
+  return ["OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET"].every((name) => Boolean(process.env[name]));
+}
+
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 let discovered: Promise<client.Configuration> | undefined;

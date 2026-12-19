@@ -1,6 +1,6 @@
 import { createError, defineEventHandler, getHeader, getRequestURL, getSession, sendRedirect } from "h3";
 import { MCP_PATH, mcpResource, mcpUser, protectedResourceMetadata } from "../utils/mcp";
-import { sessionConfig, type SessionUser } from "../utils/oidc";
+import { sessionConfig, signInConfigured, type SessionUser } from "../utils/oidc";
 
 // Everything requires a signed-in user, unless listed here. A new page or
 // route is therefore protected without anyone having to think about it.
@@ -85,6 +85,9 @@ export default defineEventHandler(async (event) => {
   }
 
   const url = getRequestURL(event);
+  // An app nobody can sign in to is not healthy, even if it runs. The settings
+  // only: Pocket ID being down for a minute must not stop an app's deployment.
+  if (routedPath === "/api/health" && !signInConfigured()) throw createError({ statusCode: 503, statusMessage: "Sign-in not configured" });
   if (isPublic(routedPath)) return;
 
   const session = await getSession<{ user?: SessionUser }>(event, sessionConfig());

@@ -40,6 +40,8 @@ export const NEW_POCKET_ID = "ghcr.io/example/pocket-id:v9.0.0";
 export const RECONCILER_BAD_POCKET_ID = "ghcr.io/example/bivouac-reconciler:sha-e2ebad2";
 export const BAD_POCKET_ID = "ghcr.io/example/pocket-id:v9.9.9";
 export const TEST_APP_IMAGE = "bivouac-test-app:dev";
+/** A version of the test app that never becomes healthy. */
+export const BROKEN_APP_IMAGE = "bivouac-test-app:broken";
 /** The test app, standing in for the status page (only a `bivouac-status` image is accepted there). */
 export const STATUS_IMAGE = "ghcr.io/example/bivouac-status:sha-e2e0000";
 export const DOMAIN = "apps.bivouac.localhost";
@@ -83,6 +85,7 @@ function reconcilerWith(tag: string, image: string, other: string): void {
 export function buildImages(): void {
   docker("build", "--quiet", "--file", join(REPO_ROOT, "packages/reconciler/Dockerfile"), "--tag", RECONCILER_IMAGE, REPO_ROOT);
   docker("build", "--quiet", "--tag", TEST_APP_IMAGE, join(here, "test-app"));
+  build(BROKEN_APP_IMAGE, `FROM ${TEST_APP_IMAGE}\nENV TEST_FAIL_HEALTH=1\nCMD ["sh", "-c", "echo broken on purpose; exec node /app/server.mjs"]\n`);
   docker("tag", RECONCILER_IMAGE, RECONCILER_RUNNING);
   docker("tag", RECONCILER_IMAGE, RECONCILER_NEWER);
   docker("tag", TEST_APP_IMAGE, RECONCILER_BROKEN);

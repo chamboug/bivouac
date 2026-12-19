@@ -4,14 +4,20 @@ import { createServer } from "node:http";
 // failed deployment). GET /env: the names of the variables the platform
 // injected, never their values. GET /probe-api: the status code the
 // reconciler's API gives this container with its token (the status page).
+// GET /toggle-health: makes a running app unhealthy, or healthy again.
 // GET /forwarded-for: the X-Forwarded-For header as the app received it.
 const injected = Object.keys(process.env).filter((name) =>
   /^(PORT|DATABASE_URL|OIDC_|MCP_|SMTP_|TEST_|BIVOUAC_|SESSION_|APP_SECRET_)/.test(name),
 );
 
+let failing = Boolean(process.env.TEST_FAIL_HEALTH);
+
 createServer((request, response) => {
   if (request.url === "/api/health") {
-    response.writeHead(process.env.TEST_FAIL_HEALTH ? 500 : 200).end();
+    response.writeHead(failing ? 500 : 200).end();
+  } else if (request.url === "/toggle-health") {
+    failing = !failing;
+    response.writeHead(200).end(String(failing));
   } else if (request.url === "/probe-api") {
     fetch(`${process.env.BIVOUAC_API_URL}/v1/state`, { headers: { authorization: `Bearer ${process.env.BIVOUAC_API_TOKEN}` } }).then(
       (answer) => response.writeHead(200).end(String(answer.status)),

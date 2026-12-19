@@ -219,6 +219,11 @@ export class SelfUpdater {
     if (image === current) log("new reconciler version confirmed", { image: current });
   }
 
+  /** The version this reconciler runs. */
+  get version(): string {
+    return this.options.current;
+  }
+
   /** Whether the running version is on trial: it has not got through a pass yet (D61). */
   onTrial(): boolean {
     return envValue(join(this.options.stateDir, TRIAL_FILE), "BIVOUAC_TRIAL_IMAGE") === this.options.current;

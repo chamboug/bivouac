@@ -16,6 +16,7 @@ import {
   CADDY_ADDRESS,
   DOMAIN,
   TEST_APP_IMAGE,
+  BROKEN_APP_IMAGE,
   buildImages,
   createPlatform,
   destroyPlatform,
@@ -479,6 +480,45 @@ describe("e. app containers", () => {
   });
 });
 
+describe("e1. a new version that does not start goes back to the previous one (D115, part 3)", () => {
+  const image = () => inspect<{ Config: { Image: string } }>("bivouac-app-biblio").Config.Image;
+  const manifest = (version: string, rest = "") => BIBLIO.replace(TEST_APP_IMAGE, version) + rest;
+
+  it("brings the previous image back, serves it, says so, and does not try the new one again", () => {
+    platform.commit({ "apps/biblio.yml": manifest(BROKEN_APP_IMAGE) }, "a broken version of biblio");
+    const failed = runOnce(platform);
+    expect(failed.status).toBe(1);
+    expect(failed.logs).toContainEqual(expect.objectContaining({ message: "app failed", app: "biblio", error: expect.stringMatching(/bivouac-test-app:broken did not start .*answering HTTP 500.*the previous one, bivouac-test-app:dev, is back/) }));
+    expect(image()).toBe(TEST_APP_IMAGE);
+    expect(throughCaddy(`biblio.${DOMAIN}`, "/api/health").status).toBe(200);
+    expect(readStateFile(platform, "apps/biblio-failed.log")).toContain("broken on purpose");
+
+    const again = runOnce(platform);
+    expect(again.status).toBe(1);
+    expect(changesOf(again)).toEqual([]);
+    expect(image()).toBe(TEST_APP_IMAGE);
+  });
+
+  it("tries again once the manifest changes, and forgets the failure once a version works", () => {
+    platform.commit({ "apps/biblio.yml": manifest(BROKEN_APP_IMAGE, 'env: { TEST_OTHER: "1" }\n') }, "the same version, other settings");
+    const again = runOnce(platform);
+    expect(changesOf(again)).toEqual(["container bivouac-app-biblio recreated", "container bivouac-app-biblio recreated"]);
+    expect(image()).toBe(TEST_APP_IMAGE);
+
+    platform.commit({ "apps/biblio.yml": BIBLIO }, "fixed biblio");
+    expect(runOnce(platform).status).toBe(0);
+    expect(runOnce(platform).logs).toContainEqual(expect.objectContaining({ message: "pass unchanged", changes: [] }));
+  });
+
+  it("with nothing that worked before, the app stays stopped", () => {
+    platform.commit({ "apps/nouvelle.yml": `name: nouvelle\nimage: ${BROKEN_APP_IMAGE}\nauth: public\n` }, "a new app, broken");
+    expect(runOnce(platform).status).toBe(1);
+    expect(inspect<ContainerState>("bivouac-app-nouvelle").State.Running).toBe(false);
+    platform.commit({ "apps/nouvelle.yml": null }, "remove it");
+    docker("rm", "--force", "bivouac-app-nouvelle");
+  });
+});
+
 describe("e2. an app that signs its own users in (D97)", () => {
   const CARNET = `name: carnet\nimage: ${TEST_APP_IMAGE}\nauth: local\n`;
   let secretsFile: string;
@@ -640,6 +680,25 @@ describe("g2. a new version whose base image does not start goes back by itself 
     platform.commit({ "platform.yml": platformYml(RECONCILER_RUNNING) }, "back to the running version");
     for (const file of Object.values(STATE)) removeStateFile(platform, file);
     expect(runOnce(platform).logs).toContainEqual(expect.objectContaining({ message: "pass unchanged" }));
+  });
+});
+
+describe("g3. apps that stop answering after an update of the platform (D115, part 6)", () => {
+  it("reports an app healthy before and not since, undoes nothing, and stops once it answers again", () => {
+    const toggle = () => throughCaddy(`biblio.${DOMAIN}`, "/toggle-health").body;
+    const broken = expect.objectContaining({ message: "app failed", app: "biblio", error: expect.stringMatching(/healthy before the update .* is not since: answering HTTP 500/) });
+    writeStateFile(platform, "reconciler/trial.env", `BIVOUAC_TRIAL_IMAGE=${RECONCILER_RUNNING}\nBIVOUAC_PREVIOUS_IMAGE=${RECONCILER_NEWER}\n`);
+    expect(runOnce(platform).status).toBe(0);
+    removeStateFile(platform, "reconciler/trial.env");
+    const id = inspect<ContainerState>("bivouac-app-biblio").Id;
+    expect(toggle()).toBe("true");
+    const pass = runOnce(platform);
+    expect(pass.status).toBe(1);
+    expect(pass.logs).toContainEqual(broken);
+    expect(inspect<ContainerState>("bivouac-app-biblio").Id).toBe(id);
+    expect(toggle()).toBe("false");
+    expect(runOnce(platform).status).toBe(0);
+    removeStateFile(platform, "reconciler/update-check.json");
   });
 });
 

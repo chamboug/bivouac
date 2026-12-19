@@ -1,6 +1,7 @@
 import { AUTH_SUBDOMAIN, PLATFORM_NETWORKS, appContainerName, envReferences, type AppManifest } from "@bivouacjs/core";
 import type { Runtime } from "./base.js";
-import { ensureContainer, waitFor } from "./containers.js";
+import { readAppRecord, writeAppRecord, type AppRecord } from "./app-record.js";
+import { createBody, ensureContainer, fingerprint, waitFor, type ContainerSpec } from "./containers.js";
 import { appBeingRestored, interruptedRestore } from "./lock.js";
 import { PocketId } from "./pocket-id.js";
 import { MissingDatabaseError, ensureKnownDatabase } from "./known-databases.js";
@@ -34,12 +35,6 @@ export interface AppContext {
 }
 
 /**
- * One app: its database, its OIDC client, then its container. A new
- * container must pass its health check before Caddy routes to it; if it
- * does not, it is stopped and stays stopped until its manifest changes
- * (D21). Rolling back to the previous image comes in layer 6.
- */
-/**
  * Every app's ceilings, so that one app (a leak, a runaway job, an attack)
  * cannot take the 4 GB server, Postgres or Pocket ID down with it: 1 GiB of
  * memory, 512 processes. Fixed for now; a manifest field when an app needs more.
@@ -58,6 +53,14 @@ export interface PlatformAppOptions {
   env: Record<string, string>;
 }
 
+/**
+ * One app: its database, its OIDC client, then its container. A new
+ * container must pass its health check before Caddy routes to it. If it does
+ * not, it is refused until its manifest changes (D21), and the last image that
+ * worked comes back meanwhile (D115, part 3): migrations only add, so it runs
+ * on the migrated database. With no such image, or if it fails too, the app
+ * stays stopped.
+ */
 export async function ensureApp(context: AppContext, app: AppManifest, platformApp?: PlatformAppOptions): Promise<AppResult> {
   const changes: string[] = [];
   const { runtime } = context;
@@ -97,56 +100,85 @@ export async function ensureApp(context: AppContext, app: AppManifest, platformA
     };
   }
 
-  const result = await ensureContainer(
-    runtime.docker,
-    {
-      name: container,
-      image: app.image,
-      networks: Object.fromEntries((platformApp?.networks ?? [PLATFORM_NETWORKS.apps.name]).map((network) => [network, null])),
-      // The app's own secrets first: they cannot use the platform's names
-      // (checked twice), and the platform's values would win anyway.
-      env: { ...appSecrets, ...appEnvironment(app, values), ...platformApp?.env },
-      limits: APP_LIMITS,
-      mounts: Object.entries(app.volumes).map(([volume, target]) => ({
-        type: "volume" as const,
-        // `_` appears in neither an app nor a volume name: two apps can
-        // never end up with the same volume.
-        source: `${container}_${volume}`,
-        target,
-      })),
-    },
-    // App images may be private (D17): pulled with the GHCR token.
-    async (image) => {
-      const login = registryLogin(context.secrets, image);
-      try {
-        await runtime.pull(image, login);
-      } catch (error) {
-        // Say which secret to renew: a rejected token stops every GHCR app.
-        const message = (error as Error).message;
-        if (login && /denied|unauthorized/i.test(message)) {
-          throw new Error(`${message} (GHCR refused the token in the secrets file: expired, revoked, or no access to this image?)`);
-        }
-        throw error;
+  const { docker } = runtime;
+  const spec = (image: string): ContainerSpec => ({
+    name: container,
+    image,
+    networks: Object.fromEntries((platformApp?.networks ?? [PLATFORM_NETWORKS.apps.name]).map((network) => [network, null])),
+    // The app's own secrets first: they cannot use the platform's names
+    // (checked twice), and the platform's values would win anyway.
+    env: { ...appSecrets, ...appEnvironment(app, values), ...platformApp?.env },
+    limits: APP_LIMITS,
+    mounts: Object.entries(app.volumes).map(([volume, target]) => ({
+      type: "volume" as const,
+      // `_` appears in neither an app nor a volume name: two apps can
+      // never end up with the same volume.
+      source: `${container}_${volume}`,
+      target,
+    })),
+  });
+  // App images may be private (D17): pulled with the GHCR token.
+  const pull = async (image: string) => {
+    const login = registryLogin(context.secrets, image);
+    try {
+      await runtime.pull(image, login);
+    } catch (error) {
+      // Say which secret to renew: a rejected token stops every GHCR app.
+      const message = (error as Error).message;
+      if (login && /denied|unauthorized/i.test(message)) {
+        throw new Error(`${message} (GHCR refused the token in the secrets file: expired, revoked, or no access to this image?)`);
       }
-    },
-    { restartStopped: false },
-  );
+      throw error;
+    }
+  };
+  const healthy = () => waitFor(() => checkHealth(container, app), runtime.healthTimeout, `${app.name}'s health check`);
+  const ensure = async (image: string) => {
+    const result = await ensureContainer(docker, spec(image), pull, { restartStopped: false });
+    if (result !== "unchanged" && result !== "left-stopped") changes.push(`container ${container} ${result}`);
+    return result;
+  };
 
+  const wanted = fingerprint(createBody(spec(app.image)));
+  const record = readAppRecord(runtime.stateDir, app.name);
+  // Anything that changes the container (image, settings, secrets) gets a new try.
+  const refused = record.refused?.spec === wanted ? record.refused : undefined;
+  const wentBack = (entry: NonNullable<AppRecord["refused"]>) =>
+    `the version ${entry.image} did not start (${entry.reason}): the previous one, ${entry.back}, is back until the manifest changes`;
+
+  const result = await ensure(refused?.back ?? app.image);
   if (result === "left-stopped") {
     return { name: app.name, routed: false, changes, failure: "failed its health check earlier: fix the image and change the manifest" };
   }
-  if (result !== "unchanged") {
-    changes.push(`container ${container} ${result}`);
-  }
   if (result === "unchanged") {
+    if (refused) return { name: app.name, routed: true, changes, failure: wentBack(refused) };
+    // On a server from before this record, or after a check cut short: only an image seen working is one to go back to.
+    if (record.good !== app.image && (await checkHealth(container, app)) === true) writeAppRecord(runtime.stateDir, app.name, { good: app.image });
     return { name: app.name, routed: true, changes };
   }
   try {
-    await waitFor(() => checkHealth(container, app), runtime.healthTimeout, `${app.name}'s health check`);
+    await healthy();
+    if (refused) return { name: app.name, routed: true, changes, failure: wentBack(refused) };
+    writeAppRecord(runtime.stateDir, app.name, { good: app.image });
     return { name: app.name, routed: true, changes };
   } catch (error) {
-    await runtime.docker.stopContainer(container);
-    return { name: app.name, routed: false, changes, failure: (error as Error).message };
+    const reason = (error as Error).message;
+    const back = record.good;
+    if (refused || !back || back === app.image) {
+      await docker.stopContainer(container);
+      return { name: app.name, routed: false, changes, failure: refused ? `${wentBack(refused)}, but does not start either: ${reason}` : reason };
+    }
+    // Its container is about to be replaced: what it said is the only trace of why.
+    const said = await docker.logs(container, { lines: 100 }).catch(() => "");
+    const entry = { spec: wanted, image: app.image, back, reason };
+    writeAppRecord(runtime.stateDir, app.name, { good: back, refused: entry }, said);
+    try {
+      await ensure(back);
+      await healthy();
+      return { name: app.name, routed: true, changes, failure: wentBack(entry) };
+    } catch (second) {
+      if (await docker.inspectContainer(container)) await docker.stopContainer(container);
+      return { name: app.name, routed: false, changes, failure: `${wentBack(entry)}, but does not start either: ${(second as Error).message}` };
+    }
   }
 }
 

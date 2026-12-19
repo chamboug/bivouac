@@ -28,6 +28,7 @@ import { sshKeysProblem, writeSshKeys } from "./ssh-keys.js";
 import { isReachable } from "./metadata-check.js";
 import { readRebuildState, type RebuildState } from "./rebuild.js";
 import { pocketIdHeld } from "./lock.js";
+import { brokenByUpdate, recordHealthBefore } from "./update-check.js";
 import { readUpgrade, upgradeCutShort, upgradeHint, upgradeNeeded, upgradePocketId } from "./pocket-id-upgrade.js";
 
 export interface PassConfig {
@@ -127,6 +128,8 @@ export async function runPass(config: PassConfig, runtime: Runtime, selfUpdater?
     alertsProblem = `the alert credentials could not be saved: ${(error as Error).message}`;
   }
   // Stopped on purpose by a restore of its database (restore-pocket-id): left alone meanwhile.
+  const watched = withStatusApp(instance.platform, instance.apps);
+  if (selfUpdater?.onTrial()) await recordHealthBefore(runtime, selfUpdater.version, watched);
   const pocketId = upgradeCutShort(runtime.stateDir, PLATFORM_IMAGES.pocketId) ? undefined : pocketIdHeld(runtime.stateDir);
   // A test server never backs up: the repository is the real server's (D91).
   const backup = test ? undefined : backupPlan(instance.platform, instance.apps, secrets, config.backupRepository);
@@ -212,6 +215,8 @@ export async function runPass(config: PassConfig, runtime: Runtime, selfUpdater?
   await ensureCaddy(runtime, caddyfile, changes);
 
   const failures = results.flatMap((result) => (result.failure ? [{ app: result.name, message: result.failure }] : []));
+  // An app that already failed on its own is said once.
+  failures.push(...(await brokenByUpdate(runtime, watched)).filter((entry) => !failures.some((failure) => failure.app === entry.app)));
   failures.push(...(await platformChecks(runtime, alertsProblem)));
   if (instance.platform.backup && !secrets.backup) {
     failures.push({ app: "(platform)", message: "platform.yml names a backup destination, but 'backup' is missing from the secrets file" });
