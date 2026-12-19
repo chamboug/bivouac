@@ -34,4 +34,8 @@ COPY --from=build /src/packages/manifest/dist packages/manifest/dist
 COPY --from=build /src/packages/reconciler/package.json packages/reconciler/
 COPY --from=build /src/packages/reconciler/dist packages/reconciler/dist
 COPY packages/reconciler/github_known_hosts packages/reconciler/
+# The status page of the same commit, by digest: one version of Bivouac names
+# both (D115, part 8). Empty in a local build: platform.yml names it then.
+ARG STATUS_IMAGE=
+ENV BIVOUAC_STATUS_IMAGE=$STATUS_IMAGE
 CMD ["node", "packages/reconciler/dist/main.js"]

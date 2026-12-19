@@ -597,6 +597,12 @@ export class BackupScheduler {
     });
   }
 
+  /** A backup succeeded since the last night, and none failed or is running: an update may come (D115). */
+  lastSucceeded(): boolean {
+    const { lastSuccessAt, lastError } = this.state;
+    return !this.running && !lastError && lastSuccessAt !== undefined && this.now() - lastSuccessAt < 36 * 3_600_000;
+  }
+
   async idle(): Promise<void> {
     await this.running;
   }

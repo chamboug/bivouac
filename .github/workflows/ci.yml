@@ -147,8 +147,10 @@ jobs:
   # never a moving tag, so a rollback is always possible (D21, D48). Not a
   # release: release-platform.yml gives `v<x.y.z>` to a commit chosen on
   # purpose, without building it again (D115).
+  # The status page goes first: the reconciler names it by digest, so one
+  # version names both (D115, part 8).
   publish-reconciler:
-    needs: [test, e2e]
+    needs: [publish-status-page]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -162,10 +164,13 @@ jobs:
       - name: Build and push ghcr.io/${{ github.repository_owner }}/bivouac-reconciler
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          STATUS_IMAGE: ${{ needs.publish-status-page.outputs.image }}
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY_OWNER}/bivouac-reconciler:sha-${GITHUB_SHA::7}"
           echo "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          [[ "$STATUS_IMAGE" =~ ^ghcr\.io/[a-z0-9-]+/bivouac-status:sha-[0-9a-f]{7}@sha256:[0-9a-f]{64}$ ]] || { echo "::error::no status page image to name: '$STATUS_IMAGE'"; exit 1; }
           docker build --file packages/reconciler/Dockerfile \
+            --build-arg "STATUS_IMAGE=$STATUS_IMAGE" \
             --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
             --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
             --label "org.opencontainers.image.licenses=MIT" \
@@ -179,13 +184,15 @@ jobs:
           echo "Digest: \`$digest\`" >> "$GITHUB_STEP_SUMMARY"
 
   # Publishes the status page image after the tests pass on main, like the
-  # reconciler: one commit's tag, and the digest it pushed, to write in
-  # platform.yml (status.image).
+  # reconciler: one commit's tag, and the digest it pushed, built into the
+  # reconciler.
   publish-status-page:
     needs: [test, e2e, status-page]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      image: ${{ steps.push.outputs.image }}
     permissions:
       contents: read
       packages: write
@@ -194,6 +201,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Build and push ghcr.io/${{ github.repository_owner }}/bivouac-status
+        id: push
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -206,5 +214,6 @@ jobs:
             --tag "$image" .
           docker push "$image"
           digest="$(docker buildx imagetools inspect "$image" --format '{{json .Manifest.Digest}}' | tr -d '"')"
+          echo "image=$image@$digest" >> "$GITHUB_OUTPUT"
           echo "Published $image" >> "$GITHUB_STEP_SUMMARY"
           echo "Digest: \`$digest\`" >> "$GITHUB_STEP_SUMMARY"

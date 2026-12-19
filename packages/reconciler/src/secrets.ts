@@ -37,6 +37,12 @@ export const platformSecretsSchema = z.looseObject({
     b2_key_id: z.string().min(1, "must not be empty"),
     b2_application_key: z.string().min(1, "must not be empty"),
   }).optional(),
+  /**
+   * Fine-grained GitHub token with Actions: write on the instance repo alone:
+   * the server asks that repo for its own updates (D115). Without it, nothing
+   * moves by itself.
+   */
+  updates: z.looseObject({ github_token: z.string().min(1, "must not be empty") }).optional(),
   /** Pushover and healthchecks.io (D45). Without them, the platform runs without alerts. */
   alerts: z.looseObject({
     pushover_token: z.string().min(1, "must not be empty"),

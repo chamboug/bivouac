@@ -349,9 +349,11 @@ export const platformConfigSchema = z.strictObject({
   /**
    * The status page (D8), on `status.<domain>`, behind the identity provider
    * and restricted to these groups (the admins). Optional: without it, the
-   * reconciler's API is still served, to nobody.
+   * reconciler's API is still served, to nobody. Its version comes with the
+   * reconciler's (D115, part 8): `image` is only used by a reconciler built
+   * without one, and older versions still ask for it.
    */
-  status: z.strictObject({ image: statusImageSchema, groups: z.array(groupSchema).min(1, "must name at least one group (the admins)") }).optional(),
+  status: z.strictObject({ image: statusImageSchema.optional(), groups: z.array(groupSchema).min(1, "must name at least one group (the admins)") }).optional(),
   auth: z
     .strictObject({
       /**
@@ -395,7 +397,7 @@ export const platformConfigSchema = z.strictObject({
 }).superRefine((platform, ctx) => {
   // Its token opens the logs of every container: only the publisher of the
   // reconciler itself may provide the page that holds it.
-  if (platform.status && imageOwner(platform.status.image) !== imageOwner(platform.reconciler.image)) {
+  if (platform.status?.image && imageOwner(platform.status.image) !== imageOwner(platform.reconciler.image)) {
     ctx.addIssue({ code: "custom", path: ["status", "image"], message: "must come from the same publisher as reconciler.image" });
   }
 });

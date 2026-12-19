@@ -17,6 +17,7 @@ import {
 } from "@bivouacjs/core";
 import { saveAlertCredentials } from "./alerts.js";
 import { apiToken } from "./api.js";
+import type { BellTarget } from "./bell.js";
 import { ensureApp, type AppResult } from "./apps.js";
 import { backupPlan, type BackupPlan } from "./backup.js";
 import { ensureBase, ensureService, pocketIdUrl, postgresServer, writeIfChanged, type PocketIdGuard, type Runtime } from "./base.js";
@@ -42,6 +43,8 @@ export interface PassConfig {
   /** Placed by `bivy rebuild` (D91); absent on a server that is not being rebuilt. */
   rebuildMarker: string;
   log?: (message: string, fields?: Record<string, unknown>) => void;
+  /** The status page built with this reconciler, by digest (D115, part 8). Without one, platform.yml names it. */
+  statusImage?: string;
 }
 
 export type Prepared =
@@ -66,6 +69,8 @@ export type PassResult =
       rebuild?: RebuildState;
       /** The status page's token for the internal API, from the secrets of this pass. */
       apiToken?: string;
+      /** Where to ask for updates, when the instance has the token for it (D115). */
+      updates?: BellTarget;
       /**
        * Pocket ID held stopped by a restore of its database: the pass stopped
        * after Postgres, so the apps were not checked, and must not count as healthy.
@@ -82,12 +87,17 @@ export type PassResult =
  * commit applies nothing: the server keeps the last valid state. CI blocks
  * invalid changes before merge; this is the safety net.
  */
-export function prepare(config: Pick<PassConfig, "source" | "checkout">): Prepared {
+export function prepare(config: Pick<PassConfig, "source" | "checkout" | "statusImage">): Prepared {
   const commit = syncRepository(config.source, config.checkout);
   const instance = loadInstance(config.checkout);
   const errors = [...instance.errors];
   if (!instance.platform) {
     return { status: "invalid", commit, errors };
+  }
+  if (instance.platform.status) {
+    const image = config.statusImage ?? instance.platform.status.image;
+    if (image) instance.platform.status.image = image;
+    else errors.push({ file: "platform.yml", message: "status.image is needed: this reconciler was built without its status page" });
   }
   errors.push(...generateCaddyfile(instance.platform, withStatusApp(instance.platform, instance.apps), instance.sites).errors);
   if (errors.length > 0) {
@@ -236,6 +246,7 @@ export async function runPass(config: PassConfig, runtime: Runtime, selfUpdater?
     ...(backup ? { backup } : {}),
     ...(rebuild ? { rebuild } : {}),
     apiToken: apiToken(secrets),
+    ...(secrets.updates ? { updates: { token: secrets.updates.github_token, repository: instance.platform.repository.replace(/^git@github\.com:|\.git$/g, "") } } : {}),
   };
 }
 

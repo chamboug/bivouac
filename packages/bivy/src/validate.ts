@@ -24,7 +24,7 @@ export function validateInstance(root: string): { instance: Instance; errors: Va
   }
   // The status page holds the token of the reconciler's API: the same rule.
   const status = instance.platform?.status;
-  if (status && !/@sha256:[a-f0-9]{64}$/.test(status.image)) {
+  if (status?.image && !/@sha256:[a-f0-9]{64}$/.test(status.image)) {
     errors.push({
       file: "platform.yml",
       message: "status.image must be pinned by digest (ghcr.io/<owner>/bivouac-status:v<x.y.z>@sha256:<digest> or :sha-<commit>@…)",

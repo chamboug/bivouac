@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Watch, loadAlertCredentials, sendPushover } from "./alerts.js";
@@ -16,6 +17,7 @@ import { parsePorts } from "./containers.js";
 import { Docker } from "./docker.js";
 import { runPass, type PassConfig, type PassResult } from "./pass.js";
 import { METADATA_ADDRESS, parseAddress } from "./metadata-check.js";
+import { Bell } from "./bell.js";
 import { SelfUpdater } from "./self-update.js";
 import { PocketIdUpgradeError } from "./pocket-id-upgrade.js";
 
@@ -28,6 +30,7 @@ import { PocketIdUpgradeError } from "./pocket-id-upgrade.js";
  *   BIVOUAC_INTERVAL_SECONDS  delay between passes (default: 60, D2)
  *   BIVOUAC_STATE_DIR         generated files, mounted at the same path on
  *                             the host (default: /var/lib/bivouac)
+ *   BIVOUAC_STATUS_IMAGE      the status page of this version, set in the image by CI
  *   BIVOUAC_CONTAINER         the reconciler's own container name
  *                             (default: bivouac-reconciler)
  *   BIVOUAC_CADDY_PORTS       ports Caddy publishes, `container=host` pairs
@@ -112,6 +115,7 @@ function configFromEnvironment(): PassConfig & { interval: number; self: string;
     ...(env.BIVOUAC_BACKUP_REPOSITORY ? { backupRepository: env.BIVOUAC_BACKUP_REPOSITORY } : {}),
     rebuildMarker: env.BIVOUAC_REBUILD_MARKER ?? DEFAULT_MARKER,
     log,
+    ...(env.BIVOUAC_STATUS_IMAGE ? { statusImage: env.BIVOUAC_STATUS_IMAGE } : {}),
     interval,
     self,
     ...(env.BIVOUAC_RECONCILER_IMAGE ? { image: env.BIVOUAC_RECONCILER_IMAGE } : {}),
@@ -349,6 +353,10 @@ async function main(argv: string[]): Promise<number> {
 
   const watch = process.env.BIVOUAC_ALERTS === "off" ? undefined : new Watch({ stateDir: config.runtime.stateDir, log });
   const backups = new BackupScheduler({ runtime: config.runtime, log });
+  const bell = selfUpdater && config.image
+    ? new Bell({ stateDir: config.runtime.stateDir, current: config.image, log, refused: (digest) => selfUpdater.hasRefused(digest) })
+    : undefined;
+  const observations = () => [backups.observation(), ...(selfUpdater ? [selfUpdater.observation()] : []), ...(bell ? [bell.observation()] : [])];
   let stopping = false;
   let running = false;
   let timer: NodeJS.Timeout | undefined;
@@ -418,7 +426,11 @@ async function main(argv: string[]): Promise<number> {
       if (result.status === "applied" || result.status === "unchanged") backups.update(quiet ? undefined : result.backup);
       if (!quiet) {
         backups.tick();
-        await watch?.afterPass({ result }, [backups.observation(), ...(selfUpdater ? [selfUpdater.observation()] : [])]);
+        // A finished pass only: one that stopped early does not know whether the token is there.
+        if ((result.status === "applied" || result.status === "unchanged") && !result.pocketIdHeld && !result.rebuild?.waiting) {
+          await bell?.tick(result.updates, readFileSync(join(config.checkout, "platform.yml"), "utf8"), result.backup === undefined || backups.lastSucceeded());
+        }
+        await watch?.afterPass({ result }, observations());
       }
     } catch (error) {
       log("pass failed", { error: (error as Error).message });
@@ -442,7 +454,7 @@ async function main(argv: string[]): Promise<number> {
       }
       if (!quiet) {
         backups.tick();
-        await watch?.afterPass({ error: error as Error }, [backups.observation(), ...(selfUpdater ? [selfUpdater.observation()] : [])]);
+        await watch?.afterPass({ error: error as Error }, observations());
       }
     }
     running = false;

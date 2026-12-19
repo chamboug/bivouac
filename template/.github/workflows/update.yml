@@ -1,0 +1,23 @@
+name: Update
+
+# Moves this platform to the newest release of Bivouac: checks that the
+# configuration suits it, then writes its version in platform.yml. The server
+# starts it when a release is out (D115); it can also be started by hand, from
+# the Actions tab. `bivy pin` holds a version, and this then changes nothing.
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    permissions:
+      contents: write
+    # The steps live in the public Bivouac monorepo, so improving them needs
+    # no change here.
+    uses: chamboug/bivouac/.github/workflows/update-instance.yml@main

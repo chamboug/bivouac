@@ -19,7 +19,8 @@ export function statusApp(platform: PlatformConfig): AppManifest | undefined {
   if (!platform.status) return undefined;
   return {
     name: STATUS_APP,
-    image: platform.status.image,
+    // Empty only where no container is made from it: `prepare` in the reconciler refuses to run without one.
+    image: platform.status.image ?? "",
     port: 3000,
     health: "/api/health",
     auth: "oidc",

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
-import { reconcilerImageSchema } from "@bivouacjs/core";
+import { readVersionLine, reconcilerImageSchema } from "@bivouacjs/core";
 import { writeIfChanged } from "./base.js";
 import type { Observation } from "./alerts.js";
 import type { Docker } from "./docker.js";
@@ -96,8 +96,8 @@ export interface SelfUpdateOptions {
 }
 
 /**
- * Age of the running version past which the monthly update of the base
- * (Renovate, D109) is taken to be stuck: a month, plus two weeks of slack.
+ * Age of the running version past which the updates are taken to be stuck: the
+ * project releases at least once a month (D115), plus two weeks of slack.
  */
 export const STALE_AFTER_DAYS = 45;
 
@@ -113,6 +113,8 @@ export class SelfUpdater {
   private readonly refused = new Map<string, string>();
   /** The version platform.yml named on the last check. */
   private desired: string | undefined;
+  /** platform.yml keeps that version on purpose (`bivy pin`, D115). */
+  private held = false;
   /** When the running version was built, once known. */
   private builtAt: Date | undefined;
   /** The new version whose download fails, and since when. Forgotten at a restart, which tries at once. */
@@ -142,6 +144,7 @@ export class SelfUpdater {
     const { current, log, stateDir } = this.options;
     const desired = readDesiredImage(checkout);
     this.desired = desired;
+    this.held = desired !== undefined && readVersionLine(readFileSync(join(checkout, "platform.yml"), "utf8"))?.held === true;
     // platform.yml moved on from a version rolled back by the host: forget it.
     const rolledBack = envValue(join(stateDir, REFUSED_FILE), "BIVOUAC_REFUSED_IMAGE");
     if (desired && rolledBack !== undefined && rolledBack !== desired) rmSync(join(stateDir, REFUSED_FILE), { force: true });
@@ -219,6 +222,11 @@ export class SelfUpdater {
     if (image === current) log("new reconciler version confirmed", { image: current });
   }
 
+  /** Whether this server refused the version with that digest. */
+  hasRefused(digest: string): boolean {
+    return [...this.refused.keys()].some((image) => image.endsWith(`@${digest}`));
+  }
+
   /** The version this reconciler runs. */
   get version(): string {
     return this.options.current;
@@ -289,7 +297,9 @@ export class SelfUpdater {
     if (days > STALE_AFTER_DAYS) {
       incidents.push({
         key: "reconciler:stale",
-        message: `The reconciler running here was built ${days} days ago: no release of Bivouac was made since, or it does not reach this server. Look at the releases, then at the open Renovate pull requests of the monorepo and the instance repo (runbook section 21).`,
+        message: this.held
+          ? `Bivouac is held at ${this.options.current.replace(/@sha256:.*$/, "")}, built ${days} days ago: no fix reaches this server. To take the newest version again: bivy pin latest`
+          : `The reconciler running here was built ${days} days ago: no release of Bivouac was made since, or it does not reach this server. Look at the releases, then at the runs of the workflow Update in the instance repo (runbook section 21).`,
       });
     }
     return { incidents, checked: ["reconciler"] };

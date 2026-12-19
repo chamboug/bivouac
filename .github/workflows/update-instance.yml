@@ -1,0 +1,105 @@
+# Moves an instance to the newest release of Bivouac (D115, part 2), called
+# from its own workflow (template/.github/workflows/update.yml), which the
+# server starts once a day when a newer release is out. Improving it needs no
+# change in the instances.
+name: Update instance
+
+on:
+  workflow_call:
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash # With pipefail, which the default shell does not have.
+
+jobs:
+  # Everything that runs fetched code happens here, with a token that only reads.
+  find:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      main: ${{ steps.main.outputs.commit }}
+      version: ${{ steps.next.outputs.version }}
+      digest: ${{ steps.next.outputs.digest }}
+    steps:
+      - name: Check out the instance repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          path: instance
+          persist-credentials: false
+      - id: main
+        run: echo "commit=$(git -C instance rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Check out Bivouac, every version of it
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: chamboug/bivouac
+          ref: main
+          fetch-depth: 0
+          path: bivouac
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: bivouac/.nvmrc
+          cache: npm
+          cache-dependency-path: bivouac/package-lock.json
+      - name: Is there a newer release?
+        id: next
+        working-directory: bivouac
+        # No install scripts: this job has the private instance repo on disk.
+        run: |
+          git show origin/releases:releases.json > "$RUNNER_TEMP/releases.json"
+          npm ci --ignore-scripts && npm run build
+          node scripts/next-release.ts ../instance/platform.yml "$RUNNER_TEMP/releases.json" | tee -a "$GITHUB_OUTPUT"
+      # The version the server runs must read the new file to move, and the new
+      # one to go on (D109): each checks it with its own rules.
+      - name: Both versions accept the new configuration
+        if: steps.next.outputs.version != ''
+        working-directory: bivouac
+        env:
+          COMMITS: ${{ steps.next.outputs.commits }}
+        run: |
+          for commit in $COMMITS; do
+            git worktree add --quiet --detach "$RUNNER_TEMP/$commit" "$commit"
+            (cd "$RUNNER_TEMP/$commit" && npm ci --ignore-scripts && npm run build && node packages/bivy/dist/cli.js validate "$GITHUB_WORKSPACE/instance")
+          done
+
+  # Only this job may write to the instance repo, and it runs no fetched code.
+  take:
+    needs: find
+    if: needs.find.outputs.version != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - name: Write the version
+        env:
+          MAIN: ${{ needs.find.outputs.main }}
+          VERSION: ${{ needs.find.outputs.version }}
+          DIGEST: ${{ needs.find.outputs.digest }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::not a version and its digest"; exit 1; }
+          # The list itself is asked again here: the other job runs npm's code.
+          curl --fail --silent --show-error --retry 3 https://raw.githubusercontent.com/chamboug/bivouac/releases/releases.json |
+            jq --exit-status --arg version "$VERSION" --arg digest "$DIGEST" \
+              '.releases | any(.version == $version and .images.reconciler == $digest)' > /dev/null ||
+            { echo "::error::$VERSION with $DIGEST is not in the list of releases"; exit 1; }
+          if [ "$(git rev-parse HEAD)" != "$MAIN" ]; then
+            echo "::notice::main moved meanwhile: the next run starts from it."
+            exit 0
+          fi
+          # One line changes: the image in the reconciler block, and nothing if it is not there once.
+          sed -i -E '/^reconciler:/,/^[^ #]/ s|^( +image: *["'\'']?ghcr\.io/[a-z0-9-]+/bivouac-reconciler):[^"'\'' #]+|\1:v'"$VERSION@$DIGEST"'|' platform.yml
+          [ "$(git diff --numstat)" = "$(printf '1\t1\tplatform.yml')" ] || { echo "::error::platform.yml did not change by exactly one line"; git diff; exit 1; }
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit --quiet --message "Bivouac $VERSION" platform.yml
+          # Refused if main moved since: the next run starts from it.
+          git push --quiet origin HEAD:main
+          echo "Moved to Bivouac $VERSION: the server takes it within a minute." >> "$GITHUB_STEP_SUMMARY"
