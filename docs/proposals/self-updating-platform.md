@@ -127,7 +127,16 @@ What an app relies on from the platform is a contract with a number. **Contract 
 
 1. a Bivouac release speaks contracts 1 and 2 for a transition;
 2. the layer packages move to contract 2 inside the layer, so the app's code does not change: a minor version of the package, which apps take by themselves (part 3);
-3. a later release drops contract 1.
+3. a later release drops contract 1, under the rule below.
+
+**How long an old contract is kept** (the owner, 19 Dec. 2026):
+
+- **at least three months** after the release that brings the new one, about three monthly updates for each app (part 3). Only a serious security flaw in the old contract itself shortens it. An upstream major that cannot serve the old contract waits out those months: the layers that speak both go first, the part moves after;
+- **at two months, the server alerts**, naming each of its apps that does not speak the new contract yet, so a month is left to deal with it. The release list gives the date each contract arrived;
+- **after three months, it is dropped when keeping it costs**: a few lines and a test can stay, duplicated code in sign-in goes;
+- **an app that still depends on it is not broken**: its platform stays on its version, with an alert (below), and takes no more fixes until the app has moved.
+
+Three months does not prove every app has followed: one whose tests fail, one outside the template, one with no token and a held platform do not move by themselves, and the project cannot see other people's platforms. Hence the alert and the check on each server.
 
 **Who says what**: each layer package declares in its `package.json` the contracts it speaks (for example `"bivouac": { "contract": "1 || 2" }`); the app's build reads the installed layers and writes the contracts the app speaks as a label on its image, so nobody keeps it by hand. An image without the label speaks contract 1 (an app outside the template, D23, adds the label by hand when it moves). The release list (part 2) gives, for each release, the contracts it speaks.
 
@@ -185,3 +194,4 @@ A condition on everything above, set by the owner on 18 Dec. 2026: every app alr
 - **Review of the third version** (one security reviewer asked to judge likelihood, 6 Dec. 2026): "acceptable with the listed fixes", all applied above: no read of the status API from GitHub; job 2 of part 3 checks its input; a CI check that sign-in stays closed; part 5 compares with the dump, holds Pocket ID before handing back, waits longer, shares the backup lock, and names the paths it does not cover.
 - **Added on 7 Dec. 2026**, with the owner: `forward` noted as a possibility to keep apps away from Pocket ID's changes (part 9); runtime-loaded layers served from the server considered and dropped (the layers are mostly server code, which cannot run in the browser, and code changing under an app without its tests would break every app at once). A numbered contract between the platform and the apps, declared by the layer packages (part 9), and the layers as npm packages (D116, parts 3 and 4). The server rings the instance's update workflow once a day instead of a monthly schedule on GitHub (part 2, accepted risk 7). The status page's image pinned inside the reconciler, so a version is one line (part 8). Postgres majors leave the user's list and are converted by the reconciler, a year after their release (part 7); `bivy pin` holds the whole of Bivouac and the monthly workflow respects it (part 8), since a pin today is overwritten by the next monthly update. Not reviewed yet.
 - **Added on 18 Dec. 2026**, with the owner: what the packages cover (D116): the storage module and the libraries move into them, Pocket ID stays invisible to apps, Postgres is assumed rather than hidden, no adapter written in advance (part 3); the development and test tools are a package too, so a layers release no longer breaks tests copied into each app. Not reviewed yet. The same day, the server's bell extended to apps, in place of a monthly schedule on GitHub (part 3, accepted risks 4 and 7). Not reviewed yet either. One token per GitHub owner, an organization advised but never required (part 3). The apps that already run must keep working with all their data (part 10). A push package follows the first ones (D116, point 7).
+- **Added on 19 Dec. 2026**, with the owner: how long an old contract is kept, three months at least, with an alert at two (part 9). Not reviewed yet.
