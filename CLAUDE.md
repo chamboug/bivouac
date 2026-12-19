@@ -82,10 +82,10 @@ Details and verified facts per part: [`docs/architecture.md`](docs/architecture.
 | Backups | restic to B2 EU Central nightly; the server's key cannot delete; weekly restore test; one app or Pocket ID back to a copy | D73, D74, D75, D101, D110 |
 | Identity | Pocket ID, passkeys only, no email code, a sign-in lasts 30 days; mail through the OVH mailbox | D37, D52, D70, D102 |
 | Auth modes | `oidc`, `public`, `local` (Better Auth) built; `forward` (Tinyauth) not | D10, D79, D97 |
-| Reconciler | Polls Git every minute; bases, databases, OIDC clients, Caddy, containers; self-update by digest, on trial | D2, D50–D61, D109 |
-| Deployment | App CI builds, `propose.yml` opens a PR, merged by itself if the layers did not change | D5, D64, D86, D92 |
+| Reconciler | Polls Git every minute; bases, databases, OIDC clients, Caddy, containers; self-update by digest, on trial; a copy before each new Pocket ID, put back if it never starts; a lost database never recreated empty | D2, D50–D61, D109, D115 |
+| Deployment | App CI builds, `propose.yml` opens a PR, merged by itself if the layers did not change; an app whose new version does not start goes back to the previous one | D5, D21, D64, D86, D92 |
 | Apps | Nuxt template with shared layers by commit (npm packages decided, D116), installable on a phone, theme choice; Renovate for the layers only | D79, D80, D81, D103, D116 |
-| Base updates | Renovate once a month: monorepo base images, then the instance's reconciler (`v1.0.<n>`); rollback on a broken Caddy or Postgres; alert after 45 days | D109 |
+| Base updates | Renovate once a month: monorepo base images, then a release made on purpose (`npm run release:platform`, runbook section 24), then the instance's reconciler (`v1.0.<n>`); rollback on a broken Caddy, Postgres or Pocket ID; alert after 45 days | D109, D115 |
 | App MCPs | `mcp: true` opens `/mcp`, signed in through Pocket ID | D85 |
 | Alerts | Pushover from the server, healthchecks.io as dead man's switch, normal priority | D45, D76, D82 |
 | Status page | `status.apps.example.org`, through the reconciler's internal API | D8, D96 |
@@ -117,7 +117,7 @@ Three groups, sorted with the owner on 21 Nov. 2026. Only the first is work to p
 ### To do
 
 - **The fallback script of running servers** (D61, found on 19 Dec. 2026): fixed in the template, still to be replaced by hand on the server and in the instance repo's Butane (runbook section 8), so that a version crashing at start goes back by itself. Before the next base update, 1 January 2027.
-- **A platform you never have to update** (D115, decided 6 Dec. 2026, not built): majors taken by the project, releases made on purpose, our own update workflows in place of Renovate, rung by the server (for apps, the layers and Nuxt's minor versions), a Pocket ID copy before each new image, a verdict per app in `bivy rebuild --test`; with it, the shared layers as npm packages under `@bivouacjs` (D116, replacing D80's commits), carrying the storage module, the libraries and the test tools too, then a push package. Condition: the apps already running can all move with all their data, converted by Claude if needed (part 10). Simplified on 19 Dec. 2026: what only matters later (Postgres majors, a second contract, release channels) waits for its trigger, listed in the design, `docs/proposals/self-updating-platform.md`; no Postgres major is adopted before its part 7 is built. Prompt in the instance repo. Then the guide's Maintenance and Why pages follow.
+- **A platform you never have to update** (D115, decided 6 Dec. 2026; steps 1 to 3 of its order of work built on 19 Dec. 2026, branches `self-updating-platform` then `pocket-id-3`, to merge and release one after the other; step 4 starts with the owner taking stock): majors taken by the project, releases made on purpose, our own update workflows in place of Renovate, rung by the server (for apps, the layers and Nuxt's minor versions), a Pocket ID copy before each new image, a verdict per app in `bivy rebuild --test`; with it, the shared layers as npm packages under `@bivouacjs` (D116, replacing D80's commits), carrying the storage module, the libraries and the test tools too, then a push package. Condition: the apps already running can all move with all their data, converted by Claude if needed (part 10). Simplified on 19 Dec. 2026: what only matters later (Postgres majors, a second contract, release channels) waits for its trigger, listed in the design, `docs/proposals/self-updating-platform.md`; no Postgres major is adopted before its part 7 is built. Prompt in the instance repo. Then the guide's Maintenance and Why pages follow.
 
 ### When a need comes
 
@@ -127,7 +127,6 @@ Nothing to do until the trigger in bold.
 - **Before the first app with a Postgres extension**: extensions must not be recreated as superuser in the app's own schema (D94).
 - **Before any app sends mail**: choose a send-only relay (D70); this is also the last prod condition.
 - **Before removing an app**: its database and volumes leave the nightly copies at once (the backup lists current manifests only), and older copies age out of retention in about six months; until archiving exists (D18), take a final copy by hand, with the owner's consent.
-- **When a failed deployment is a real nuisance**: automatic rollback to the previous image (D21); today the app is stopped, with an alert.
 - **When a new machine needs SSH access**: `bivy machine add` (D38); meanwhile runbook section 20.
 - **When someone else installs Bivouac, or for the guide**: backups, alerts and mail set up for real, during `bivy init` and through `bivy configure` (`bivy init` itself was proven on 22 Nov. 2026, D99), in one throwaway run with every answer given by flag; a prompt is ready in the instance repo. The friction points a newcomer hits are in its operations log of 22 Nov. 2026, for the guide (D111).
 - **When a second app has the same need** (D116): a package for scheduled jobs, members or images; for mail, the relay first (D70).
@@ -136,6 +135,7 @@ Nothing to do until the trigger in bold.
 
 ### Appointments and the owner's decisions
 
+- **Before the first release** (D115): the owner's tag ruleset on `platform-v*` (runbook section 24). At least one release a month from then on, or the 45-day alert rings.
 - **First automatic base update** (D109): 1 December 2026 on the monorepo, then the instance; check both went through and the server moved.
 - **Next `bivy rebuild --test`**: February 2027, with the app check of runbook section 13; warn the users of apps with their own scheduled jobs (a duplicate push summary, D91).
 - **To observe**: zram swap after the next reboot (D94); mail deliverability with a real invitation (D70); `update-ssh-keys` with `sk-*` keys; HTTP/3 from outside; whether a connector added on claude.ai shows in the phone app (D85).
